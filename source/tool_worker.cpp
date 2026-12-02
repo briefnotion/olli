@@ -20,6 +20,11 @@ void TOOL_WORKER_CLASS::thread_stop()
     THREAD_CONTROL.wait_for_thread_to_finish();
 }
 
+TOOL_WORKER_CLASS::~TOOL_WORKER_CLASS()
+{
+    if (THREAD_CONTROL.is_running()) thread_stop();
+}
+
 namespace
 {
     // How long a call for a tool that no connected tool offers waits before it is answered with an error (see the sweep in

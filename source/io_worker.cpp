@@ -769,6 +769,13 @@ void Voca::handleTranscript(const std::string& text) {
 
 IO_WORKER_CLASS::~IO_WORKER_CLASS()
 {
+    // Normally main.cpp has already called thread_stop() and this does nothing. It matters when main_process() is left
+    // by an exception instead (2026-12-01, a live hang on ron): the shutdown sequence never ran, so the thread was still
+    // running - and key_input and output (declared after THREAD_CONTROL, so destroyed BEFORE it) were destroyed under
+    // it. key_input's destructor puts the terminal back in blocking mode, the thread's next read(0) then waited for a
+    // key press forever, and THREAD_CONTROL's own destructor waited for the thread: olli hung with no [FATAL] line and
+    // no restart. Stopping and joining here, in the body, happens before any member is destroyed.
+    if (THREAD_CONTROL.is_running()) thread_stop();
 }
 
 void IO_WORKER_CLASS::create(const std::filesystem::path& audio_shared_path)

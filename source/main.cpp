@@ -6,6 +6,7 @@
 #include "remote_tools.h"
 #include "health.h"
 #include <atomic>
+#include <new>
 #include <thread>
 #include <filesystem>
 #include <csignal>
@@ -216,6 +217,28 @@ namespace {
         std::raise(sig);
     }
 
+    // std::set_new_handler() target (added 2026-12-01). On ron a thread asked the kernel for ~24 TB (a garbage size) at
+    // 23:29:15 - the allocation failed, and all that was left afterwards was a hang with no hint WHICH code asked.
+    // operator new calls this when an allocation cannot be satisfied, in the REQUESTING thread, so the backtrace written
+    // here names the culprit. Only the first failure writes one. It then throws std::bad_alloc, exactly what operator new
+    // does by default, so nothing else changes. Nothing is allocated here (static frame buffer, backtrace_symbols_fd).
+    constexpr int OOM_MAX_FRAMES = 64;
+    void* g_oom_frames[OOM_MAX_FRAMES];
+    std::atomic<bool> g_oom_reported{false};
+
+    void out_of_memory_handler()
+    {
+        if (!g_oom_reported.exchange(true))
+        {
+            crash_write("\n[OOM] operator new could not allocate - backtrace of the thread that asked:\n");
+            int frame_count = backtrace(g_oom_frames, OOM_MAX_FRAMES);
+            backtrace_symbols_fd(g_oom_frames, frame_count, g_crash_log_fd);
+            crash_write("[OOM] end of backtrace\n");
+            if (g_crash_log_fd >= 0) fsync(g_crash_log_fd);
+        }
+        throw std::bad_alloc();
+    }
+
     // Registered once per process (including every supervisor restart, since
     // execv() resets signal dispositions same as it does for SIGPIPE above).
     // backtrace() lazily loads/allocates the unwind machinery on its very
@@ -316,6 +339,7 @@ int main_process(const std::string& profile_name, bool crash_restart, bool debug
 
         std::signal(SIGPIPE, SIG_IGN);
         install_crash_handler(profile_name);
+        std::set_new_handler(out_of_memory_handler); // names the code behind a failed allocation - see its comment
 
         // TOOL_WEB_SEARCH (tools.cpp) calls curl_easy_init() directly
         // without ever calling this first - libcurl does its own lazy

@@ -138,6 +138,11 @@ class TOOL_WORKER_CLASS
         USER_IDENTITY identity;
 
     public:
+        // Stops and joins the thread if main did not (main_process() left by an exception) - see IO_WORKER_CLASS's
+        // destructor (io_worker.cpp) for why: the members this thread uses (state_mutex, the vectors) are destroyed
+        // before THREAD_CONTROL, which would otherwise wait for a thread still running on them.
+        ~TOOL_WORKER_CLASS();
+
         void thread_start();
         void thread_stop();
 

@@ -230,3 +230,79 @@ Not designed further yet - parked until ready to work through it
 properly (parser changes to `TOOL_TASK_RUNNER::handle_tool()`/
 `tools_task_script.cpp`, how nesting works, what happens to a call
 already in flight when a branch is skipped, etc.).
+
+## A mood / progress note, history slot -4 - for if olli ever gets a face (2026-11-21)
+
+**Status: idea only. Nothing built. Parked until there is a face (an avatar or screen that would show it) - until then
+it would only steer the model's tone, which is not worth the extra model call.** The user's description, tidied; the
+fixed-list schema and the cautions are mine and have not been tried.
+
+### The idea
+
+A fifth protected history slot, `-4` (after `-1` persona, `-2` about the user, `-3` subcon's quick note), made by a
+background routine that reads the recent conversation and writes down two things:
+
+- **The user's side** - are they happy or sad (low / neutral / high), and optionally how wound up (calm / steady / wound up).
+- **Olli's own side** - how the work is going, in the user's words: *should I be happy or sad, are we progressing, are we
+  making good work, is this redundant or tedious work, did we accomplish anything.*
+
+The result goes into slot `-4` as a short note for the model (so its tone fits), and the same fields could drive a face.
+
+### Why it is not far from existing ideas
+
+Psychologists model the user's side as **valence** (positive/negative) and **arousal** (calm/worked up) - the
+"circumplex" model of affect; "happy or sad" is the valence axis. Olli's own side is close to **appraisal theory**:
+an emotion comes from judging events against goals - is the goal moving forward, blocked, finished, or going in
+circles? That is the "progressing / redundant / accomplished" list. (From general knowledge, not looked up; a real
+reference - a psychologist, or a search for how others handle valence and progress - would be better than these
+terms. The user said as much.)
+
+### A small schema to try (every field a short FIXED list - a small model answers a list far more reliably than free text)
+
+```
+user_mood:     low | neutral | high
+user_energy:   calm | steady | wound up        (optional)
+progress:      stalled | moving | circling      (circling = redundant or tedious)
+accomplished:  nothing | partly | yes
+my_stance:     upbeat | steady | gentle         (how olli should sound / look)
+note:          one short sentence on what the conversation is doing
+```
+
+Code turns the fields into the slot's text ("The user seems low-energy. The conversation has been circling for a while.
+Keep it brief and gentle.") - the model never gets free rein to invent feelings. Fixed lists can also be counted and
+logged, so "how often does it say `circling`?" is answerable later. Prompt rule: judge from what was actually said, say
+`neutral` when unsure, and read the USER's messages first (olli's own replies in the history can feed its own mood
+back as the user's).
+
+### How it would be built (nothing new in kind)
+
+- Another protected slot: `ai_root::set_protected_slot(-4, ...)` / `clear_protected_slot(-4)` - the slot rules
+  (`protected_slots.h`) already handle any negative level, in order, any of them missing.
+- A stage-machine routine in `sidetrack.cpp` like `run_about_user()`: wait for a quiet moment, a sibling chat instance
+  with no tools reads the recent conversation, Ollama's structured output (an enum per field - the pattern the
+  second-guess DONE check and `.task` `[IF]` already use) returns the fields. Same repeat rule as -2 / -3 if wanted.
+- Update the slot only when the fields change, not every run: a change at the top of the prompt makes Ollama re-read
+  the whole conversation (a cache miss), so it should be rare. It also needs the history-size baseline updates the -2
+  and -3 routines do.
+
+### Steering the model's variables (a later step, handle with care)
+
+Olli currently sends Ollama only `num_ctx` and `repeat_penalty` (`ollama_system.cpp`; `temperature` is commented out, so
+it runs at Ollama's default). Mapping mood to a sampling setting is possible but is the risky half: second-guess once
+flipped `set_thinking_mode` on a live session by itself (TODO.md, 2026-11-20). If it is ever done: a narrow bounded
+range (e.g. temperature 0.4-0.9), every change in the debug log, switchable off in settings, runtime only (reset on
+restart). Start text-only; see how well it reads real conversations first.
+
+### Cautions
+
+- An 8B model reading emotion is noisy; bias toward `neutral`, describe what was said rather than diagnosing feelings.
+- Feedback loops (olli's own tone read back as the user's) - read the user's messages first.
+- One more model call; Ollama serves one at a time, so run it only when the chat is idle.
+- With a face the fields would be shown, so a wrong reading is visible - another reason to start with the text-only slot
+  and watch the logs.
+
+### Open questions (the user's, from the conversation)
+
+1. Mood of the user, of olli, or both? (The user's answer: both, kept simple.)
+2. Which variables, if any, should it steer? (Not decided - text-only first.)
+3. Should the note be visible anywhere besides the model - e.g. in `collection/Olli_Health/`, or on a face?

@@ -12,6 +12,7 @@
 #include <map>
 #include <atomic>
 #include <sstream>
+#include <ctime>
 
 #include <nlohmann/json.hpp>
 
@@ -114,6 +115,11 @@ struct Message {
     std::string tool_call_id = "";
     int consolidation_level = 0;
 
+    // When this message was made, as Unix time (seconds, UTC). Stamps itself,
+    // and copies keep the original. 0 = unknown (history saved before this
+    // existed). Stored only: no backend sends it to the model.
+    std::time_t timestamp = std::time(nullptr);
+
     // Summary of the model's confidence in this message's words - see
     // Confidence above. Only an assistant reply that went through send()
     // has it; everything else (and any history saved before this existed)
@@ -137,6 +143,7 @@ struct Message {
             {"content", m.content},
             {"tool_call_id", m.tool_call_id},
             {"consolidation_level", m.consolidation_level},
+            {"timestamp", m.timestamp},
             {"tool_calls", m.tool_calls}
         };
         // Only written when there is something to say - keeps every other
@@ -150,6 +157,8 @@ struct Message {
         j.at("content").get_to(m.content);
         j.at("tool_call_id").get_to(m.tool_call_id);
         j.at("consolidation_level").get_to(m.consolidation_level);
+        // 0 (unknown), not "now", for a message saved before this existed.
+        m.timestamp = j.value("timestamp", std::time_t(0));
         // .value(), not .at() - every history.json saved before this field
         // existed is missing this key entirely; .at() would throw loading
         // any of them. This is the one field here that must tolerate

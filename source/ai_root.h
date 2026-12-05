@@ -238,6 +238,10 @@ class ai_root {
         // instead of silently mislabeled.
         std::string debug_label = "unlabeled";
 
+        // When this instance last failed over from Gemini to the local model
+        // (0 = never). For the get_ai_status tool.
+        std::time_t failover_time = 0;
+
         // 'system' is the one real CLASS_SYSTEM for the process, or nullptr
         // where there isn't one to give (see TOOL_BASE::check()'s comment in
         // tools.h) - forwarded down to dispatch_tool_call(). 'tools_list'/

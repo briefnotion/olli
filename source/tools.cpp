@@ -20,6 +20,8 @@
 #include "io_worker.h"
 #include "tool_worker.h"
 #include "tools_task_script.h"
+#include "helper_olli.h"
+#include "health.h"
 
 void add_tool(json& tools, const std::string& name, const std::string& description, json parameters)
 {
@@ -67,6 +69,9 @@ void TOOL_SET_THINKING_MODE::register_tool(ai_root&, json& tools) {
 
     tool_functions.push_back("set_ai_backend");
     add_tool(tools, "set_ai_backend", "Switches which AI model you run on, until olli restarts. Use only when the user asks to switch.", set_backend_params);
+
+    tool_functions.push_back("get_ai_status");
+    add_tool(tools, "get_ai_status", "Reports which AI model you are running on and how it is doing. Use it when the user asks which model or AI you are, or how the model is running; you cannot know this without it.", json::object());
 }
 
 void TOOL_SET_THINKING_MODE::handle_tool(ai_root& chat, COMMS&, const std::string& name, const json& args, const std::string& tc_id) {
@@ -92,7 +97,47 @@ void TOOL_SET_THINKING_MODE::handle_tool(ai_root& chat, COMMS&, const std::strin
     }
 }
 
-bool TOOL_SET_THINKING_MODE::check(IO_WORKER_CLASS&, ai_root& chat, CLASS_SYSTEM*, std::vector<std::unique_ptr<TOOL_BASE>>&, TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const ToolCall& tc) {
+bool TOOL_SET_THINKING_MODE::check(IO_WORKER_CLASS&, ai_root& chat, CLASS_SYSTEM* system, std::vector<std::unique_ptr<TOOL_BASE>>&, TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const ToolCall& tc) {
+    if (tc.name == "get_ai_status") {
+        std::string result = "Running now: " + chat.PROPS.backend + " (" + chat.PROPS.model + ").";
+
+        if (system)
+            result += " olli started on: " + std::string(system->setings_vars.ai_backend == "gemini" ? "gemini" : "ollama") + ".";
+
+        if (chat.failover_time != 0)
+            result += " Failover: Gemini failed at " + olli_health::format_time(chat.failover_time) + " and olli moved to the local model.";
+        else
+            result += " No failover since olli started.";
+
+        const olli_health::ERROR_TOTALS errors = olli_health::error_totals();
+        result += " Failed requests since olli started: Gemini " + std::to_string(errors.counts[static_cast<int>(olli_health::ERROR_KIND::GEMINI_REQUEST_FAILED)]) +
+                  ", Ollama " + std::to_string(errors.counts[static_cast<int>(olli_health::ERROR_KIND::OLLAMA_REQUEST_FAILED)]) + ".";
+
+        // For the local model: how much of it sits on the graphics card (Ollama's /api/ps).
+        if (chat.PROPS.backend == "ollama") {
+            httplib::Client cli(chat.PROPS.host, chat.PROPS.port);
+            cli.set_read_timeout(5);
+            auto res = cli.Get("/api/ps");
+            if (res && res->status == 200) {
+                const json loaded = json::parse(res->body, nullptr, false);
+                if (loaded.is_object() && loaded.contains("models") && loaded["models"].is_array()) {
+                    for (const auto& model : loaded["models"]) {
+                        if (model.value("name", "") != chat.PROPS.model) continue;
+                        const double size = model.value("size", 0.0);
+                        if (size > 0.0)
+                            result += " The local model is " + std::to_string(static_cast<int>(100.0 * model.value("size_vram", 0.0) / size + 0.5)) +
+                                      "% on the graphics card (100 is normal, 0 means it is running slowly on the processor).";
+                    }
+                }
+            }
+        }
+
+        chat.send_tool_result(tc.id, result);
+        if (chat.debug_label == "chat")
+            chat.integrate_tool_result(tool_worker, comms, "Answer the user's question about the AI model in one or two short sentences. Mention a failover, failed requests or the graphics card only if something is wrong or the user asked.", result);
+        return true;
+    }
+
     if (tc.name == "set_ai_backend") {
         std::string wanted;
         if (tc.arguments.is_object() && tc.arguments.contains("backend") && tc.arguments["backend"].is_string())

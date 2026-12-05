@@ -327,6 +327,7 @@ void ai_root::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, con
                                    accumulated_thinking.empty() && last_received.tool_calls.empty();
     if (nothing_came_back && !status.interrupt_signal.load()) {
         use_backend("ollama");
+        failover_time = std::time(nullptr);
         {
             std::lock_guard<std::mutex> lock(output_buffer_mutex);
             comms.INPUT_FROM_SYSTEM.add_to("[Switch] Gemini failed - now using the local model.\n");

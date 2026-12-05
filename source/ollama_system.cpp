@@ -1,4 +1,4 @@
-#include "ollama_system.h"
+#include "ai_root.h"
 #include "tool_worker.h"
 #include "helper_olli.h"
 #include "health.h"
@@ -96,14 +96,10 @@ static bool unavailable_tool_call(const std::string& generated_text, std::string
     return true;
 }
 
-std::unique_ptr<ai_root> ollama_system::make_sibling() const
-{
-    return std::make_unique<ollama_system>();
-}
-
-void ollama_system::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking)
+void ai_root::ollama_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking)
 {
     std::string failure; // set where a request goes wrong, reported at the end
+    ollama_model_used = PROPS.model;
 
     json messages_json = json::array();
     {
@@ -374,13 +370,15 @@ void ollama_system::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comm
     }
 }
 
-void ollama_system::unload_model()
+void ai_root::unload_model()
 {
+    if (ollama_model_used.empty()) return;
+
     // /api/generate with no "prompt" and keep_alive: 0 is Ollama's
     // documented way to unload a model on demand, independent of whatever
     // keep_alive value normal requests use (see PROPS.keep_alive_seconds).
     json body = {
-        {"model", PROPS.model},
+        {"model", ollama_model_used},
         {"keep_alive", 0}
     };
 

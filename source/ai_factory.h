@@ -7,8 +7,8 @@
 #include "ai_root.h"
 
 // Creates the AI backend named by the profile's "ai_backend" setting:
-//   "ollama" -> ollama_system (a local Ollama server)
-//   "gemini" -> gemini_system (Google's Gemini API)
+//   "ollama" -> a local Ollama server (ollama_system.cpp)
+//   "gemini" -> Google's Gemini API (gemini_system.cpp)
 // An unrecognised name prints a warning and falls back to ollama, so a typo
 // in settings.json can't leave olli without a chat. Adding a backend later =
 // one more branch in ai_factory.cpp.

@@ -1,4 +1,4 @@
-#include "gemini_system.h"
+#include "ai_root.h"
 #include "tool_worker.h"
 #include "helper_olli.h"
 #include "health.h"
@@ -339,22 +339,7 @@ static CURLcode gemini_post_stream(const std::string& model, const std::string& 
     return result;
 }
 
-gemini_system::gemini_system()
-{
-    // Gemini model names differ from Ollama's; whoever creates this can still
-    // override PROPS.model afterwards. Lite: the full flash models allow only
-    // 20 requests/day on the free tier (olli makes 2-3 per message), lite
-    // allows 500/day and 15/min.
-    PROPS.model = "gemini-3.5-flash-lite";
-}
-
-std::unique_ptr<ai_root> gemini_system::make_sibling() const
-{
-    auto sibling = std::make_unique<gemini_system>();
-    return sibling;
-}
-
-void gemini_system::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking)
+void ai_root::gemini_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking)
 {
     // ---- Build the Gemini request from history (see build_gemini_contents) ----
     std::string system_text;

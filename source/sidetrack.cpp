@@ -277,6 +277,7 @@ void SIDETRACK_CLASS::run_second_guess(IO_WORKER_CLASS& io_worker, ai_root& main
         // something about what it decides needs doing, not just talking
         // about it.
         SIDETRACK_CHAT_INSTANCE->PROPS.model = main_instance.PROPS.model;
+        SIDETRACK_CHAT_INSTANCE->PROPS.backend = main_instance.PROPS.backend;
         SIDETRACK_CHAT_INSTANCE->PROPS.host = main_instance.PROPS.host;
         SIDETRACK_CHAT_INSTANCE->PROPS.port = main_instance.PROPS.port;
         SIDETRACK_CHAT_INSTANCE->PROPS.use_thinking = true;
@@ -611,6 +612,7 @@ void SIDETRACK_CLASS::run_consolidation(ai_root& main_instance)
         // 0 block). SIDETRACK_CHAT_INSTANCE stays in its dumbest form here:
         // no thinking, no streaming, no disk saves, no tools.
         SIDETRACK_CHAT_INSTANCE->PROPS.model = main_instance.PROPS.model;
+        SIDETRACK_CHAT_INSTANCE->PROPS.backend = main_instance.PROPS.backend;
         SIDETRACK_CHAT_INSTANCE->PROPS.host = main_instance.PROPS.host;
         SIDETRACK_CHAT_INSTANCE->PROPS.port = main_instance.PROPS.port;
         SIDETRACK_CHAT_INSTANCE->PROPS.use_thinking = false;
@@ -922,6 +924,8 @@ void SIDETRACK_CLASS::run_about_user(ai_root& main_instance)
             ABOUT_USER_CHAT->debug_label = "sidetrack-about-user";
             ABOUT_USER_CHAT->open(no_tools, main_instance.PROPS);
         }
+        ABOUT_USER_CHAT->PROPS.backend = main_instance.PROPS.backend; // made once, so follow any switch here
+        ABOUT_USER_CHAT->PROPS.model = main_instance.PROPS.model;
         ABOUT_USER_CHAT->PROPS.use_thinking = false;
         ABOUT_USER_CHAT->PROPS.stream_output = false;
         ABOUT_USER_CHAT->PROPS.stream_thinking = false;

@@ -52,6 +52,21 @@ void TOOL_SET_THINKING_MODE::register_tool(ai_root&, json& tools) {
 
     tool_functions.push_back("set_thinking_mode");
     add_tool(tools, "set_thinking_mode", "Enables or disables the internal reasoning/thinking process for the model", set_thinking_params);
+
+    json set_backend_params = {
+        {"type", "object"},
+        {"properties", {
+            {"backend", {
+                {"type", "string"},
+                {"enum", json::array({"ollama", "gemini"})},
+                {"description", "'ollama' is the local model on this computer, 'gemini' is Google's online model"}
+            }}
+        }},
+        {"required", {"backend"}}
+    };
+
+    tool_functions.push_back("set_ai_backend");
+    add_tool(tools, "set_ai_backend", "Switches which AI model you run on, until olli restarts. Use only when the user asks to switch.", set_backend_params);
 }
 
 void TOOL_SET_THINKING_MODE::handle_tool(ai_root& chat, COMMS&, const std::string& name, const json& args, const std::string& tc_id) {
@@ -77,7 +92,32 @@ void TOOL_SET_THINKING_MODE::handle_tool(ai_root& chat, COMMS&, const std::strin
     }
 }
 
-bool TOOL_SET_THINKING_MODE::check(IO_WORKER_CLASS&, ai_root& chat, CLASS_SYSTEM*, std::vector<std::unique_ptr<TOOL_BASE>>&, TOOL_WORKER_CLASS*, COMMS& comms, const ToolCall& tc) {
+bool TOOL_SET_THINKING_MODE::check(IO_WORKER_CLASS&, ai_root& chat, CLASS_SYSTEM*, std::vector<std::unique_ptr<TOOL_BASE>>&, TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const ToolCall& tc) {
+    if (tc.name == "set_ai_backend") {
+        std::string wanted;
+        if (tc.arguments.is_object() && tc.arguments.contains("backend") && tc.arguments["backend"].is_string())
+            wanted = tc.arguments["backend"].get<std::string>();
+
+        // Only the main chat: second-guess and task copies have tools too, and must not change this.
+        const bool main_chat = (chat.debug_label == "chat");
+        std::string result;
+        if (!main_chat)
+            result = "Not switched: only the main conversation can change the AI model.";
+        else if (wanted != "ollama" && wanted != "gemini")
+            result = "Not switched: backend must be 'ollama' or 'gemini'.";
+        else if (wanted == "gemini" && !std::getenv("GEMINI_API_KEY") && !std::filesystem::exists(chat.PROPS.OLLI_DIRECTORY / "gemini_key.txt"))
+            result = "Not switched: there is no Gemini API key.";
+        else {
+            chat.use_backend(wanted);
+            result = "Switched. You are now running on " + wanted + " (" + chat.PROPS.model + ").";
+        }
+
+        chat.send_tool_result(tc.id, result);
+        // The reply to this already comes from the new model.
+        if (main_chat) chat.integrate_tool_result(tool_worker, comms, "In one short sentence, tell the user whether the AI model was switched and which one is answering now.", result);
+        return true;
+    }
+
     if (tc.name != "set_thinking_mode")
         return false;
 

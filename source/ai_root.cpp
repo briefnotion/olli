@@ -291,6 +291,34 @@ const json YES_NO_MAYBE_FORMAT = {
     {"required", json::array({"answer"})}
 };
 
+void ai_root::use_backend(const std::string& backend)
+{
+    if (backend == "gemini") {
+        PROPS.backend = "gemini";
+        // Lite: the full flash models allow only 20 requests/day on the free tier
+        // (olli makes 2-3 per message), lite allows 500/day and 15/min.
+        PROPS.model = "gemini-3.5-flash-lite";
+    } else {
+        PROPS.backend = "ollama";
+        PROPS.model = "qwen3:8b";
+    }
+}
+
+std::unique_ptr<ai_root> ai_root::make_sibling() const
+{
+    auto sibling = std::make_unique<ai_root>();
+    sibling->use_backend(PROPS.backend);
+    return sibling;
+}
+
+void ai_root::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking)
+{
+    if (PROPS.backend == "gemini")
+        gemini_generate(tool_worker, comms, response_format, accumulated_content, accumulated_thinking);
+    else
+        ollama_generate(tool_worker, comms, response_format, accumulated_content, accumulated_thinking);
+}
+
 void ai_root::send(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const std::string& role, const json& response_format) {
     std::string new_user_input = filter_non_printable(comms.INPUT_FROM_USER.peek());
 

@@ -46,6 +46,9 @@ class AI_PROPERTIES
         std::filesystem::path path_output = "";
         std::filesystem::path path_history = "";
 
+        // Which AI answers: "ollama" or "gemini". Set it with ai_root::use_backend(),
+        // which picks the matching model name too.
+        std::string backend = "ollama";
         std::string model = "qwen3:8b";
         std::string host = "localhost";
         int port = 11434;
@@ -140,24 +143,15 @@ inline size_t last_real_user_message(const std::vector<Message>& history)
 // ai_root: everything about a conversation that doesn't depend on WHICH AI
 // is answering - history, consolidation hooks, tool dispatch, result
 // claiming, threads, saving/loading, and the head and tail of send().
-// A concrete backend (ollama_system in ollama_system.h/.cpp; others to
-// follow) derives from this and provides only the parts that talk to its own
-// API. The rest of olli holds and passes around ai_root, never a backend.
-//
-// WHAT A BACKEND MUST PROVIDE
-//   backend_generate()  - the middle of send(): turn history + tool defs into
-//                         its API's request, make the call (streaming or
-//                         not), and report the result. See its comment below.
-//   make_sibling()      - a fresh, empty instance of the same backend (used
-//                         for background task-runner/delegate instances).
-//   unload_model()      - optional; the default does nothing.
-// A backend must NOT contain history, consolidation, tool-dispatch or
-// result-claiming code - if it starts to, that code belongs here instead.
+// Which AI answers is PROPS.backend, looked at on every request, so it can be
+// changed while olli runs (use_backend()). The two ways of talking to an AI are
+// ollama_generate() (ollama_system.cpp) and gemini_generate()
+// (gemini_system.cpp); they must NOT contain history, consolidation,
+// tool-dispatch or result-claiming code - that belongs in ai_root.cpp.
 class ai_root {
     protected:
 
-        // Rebuilt by the backend on every call - see ollama_system.cpp.
-        // Protected (not private) only so a backend can reach it.
+        // Rebuilt on every call - see ollama_system.cpp.
         json tools = json::array();
 
         // The backend step of send(), called between its shared head (state
@@ -174,7 +168,12 @@ class ai_root {
         //    thinking text in accumulated_thinking.
         // Leave response_tokens empty if the API has no per-token
         // probabilities - confidence then simply stays absent.
-        virtual void backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking) = 0;
+        void backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking);
+        void ollama_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking);
+        void gemini_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking);
+
+        // The Ollama model this instance has used, if any - what unload_model() frees.
+        std::string ollama_model_used;
 
     private:
 
@@ -219,10 +218,13 @@ class ai_root {
         ai_root();
         virtual ~ai_root() = default;
 
-        // A fresh, empty instance of the same backend as this one - used by
-        // spawn_background_task() so a background instance talks to the same
-        // AI its parent does, without ai_root needing to know any backend.
-        virtual std::unique_ptr<ai_root> make_sibling() const = 0;
+        // Chooses which AI answers from the next request on ("gemini", anything
+        // else is "ollama") and sets the matching model name.
+        void use_backend(const std::string& backend);
+
+        // A fresh, empty instance using the same backend as this one - used by
+        // spawn_background_task() and by sidetrack.
+        std::unique_ptr<ai_root> make_sibling() const;
 
         // Short human-readable tag identifying this instance in
         // debug_full_history.txt (DEBUG_LOG_CLASS::log_message()/log_event(),
@@ -281,13 +283,10 @@ class ai_root {
         // caller-saves rule). Returns false if there was none.
         bool clear_protected_slot(int level);
 
-        // Asks the backend to free PROPS.model from memory immediately, for
-        // a backend that holds one locally (Ollama - see ollama_system.cpp;
-        // it tracks loaded models by name, not by connection, so one call
-        // covers every instance sharing the model). The default does
-        // nothing, which is right for a hosted API. Meant for shutdown,
-        // alongside save_history().
-        virtual void unload_model() {}
+        // Asks Ollama to free its model from memory immediately, if this instance
+        // used one (Ollama tracks loaded models by name, so one call covers every
+        // instance sharing it). Meant for shutdown, alongside save_history().
+        void unload_model();
 
         std::string AI_OPENING =
                 //"You are a but helpful assistant with access to tools. "

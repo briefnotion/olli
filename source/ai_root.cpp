@@ -313,10 +313,29 @@ std::unique_ptr<ai_root> ai_root::make_sibling() const
 
 void ai_root::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking)
 {
-    if (PROPS.backend == "gemini")
-        gemini_generate(tool_worker, comms, response_format, accumulated_content, accumulated_thinking);
-    else
+    if (PROPS.backend != "gemini") {
         ollama_generate(tool_worker, comms, response_format, accumulated_content, accumulated_thinking);
+        return;
+    }
+
+    gemini_generate(tool_worker, comms, response_format, accumulated_content, accumulated_thinking);
+
+    // Failover: Gemini gave nothing at all (no text, no tool call), so the same request goes to the local model, and
+    // this instance stays there until switched back or olli restarts. Never the other way round: that would send the
+    // conversation to Google without the user choosing it.
+    const bool nothing_came_back = !last_received.complete && accumulated_content.empty() &&
+                                   accumulated_thinking.empty() && last_received.tool_calls.empty();
+    if (nothing_came_back && !status.interrupt_signal.load()) {
+        use_backend("ollama");
+        {
+            std::lock_guard<std::mutex> lock(output_buffer_mutex);
+            comms.INPUT_FROM_SYSTEM.add_to("[Switch] Gemini failed - now using the local model.\n");
+            // Spoken too, but only for a reply to the user - not for a background pass.
+            if (debug_label == "chat") comms.INPUT_FROM_LLM.add_to("Switching to the local model.\n");
+        }
+        DEBUG_LOG_CLASS::instance().log_event(debug_label, "gemini failed - switched to ollama");
+        ollama_generate(tool_worker, comms, response_format, accumulated_content, accumulated_thinking);
+    }
 }
 
 void ai_root::send(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const std::string& role, const json& response_format) {

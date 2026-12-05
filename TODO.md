@@ -5296,3 +5296,24 @@ it can actually act under its persona's judgment, not just talk about it.
 - **Bug B (fixed, in this commit-to-be): the hang.** Backtrace: main thread in `~IO_WORKER_CLASS -> ~THREADING_INFO -> ~future` joining the io_worker thread, which sat in `read(0)` inside `KEYBOARD_INPUT::keyboard_input` (user_io.cpp:406). `main_process()` had been left by an exception, so `io_worker.thread_stop()` never ran; `key_input`/`output` are declared AFTER `THREAD_CONTROL` in io_worker.h, so they were destroyed first - `~KEYBOARD_INPUT` restores the terminal (blocking mode) - and the still-running thread's next `read(0)` waited for a key forever while `THREAD_CONTROL` waited for the thread. The `catch` that prints `[FATAL]` and returns 1 only runs after unwinding, so it never ran. Fix: `~IO_WORKER_CLASS()` (io_worker.cpp) and a new `~TOOL_WORKER_CLASS()` (tool_worker.h/.cpp) call `thread_stop()` in the BODY when their thread is still running (before any member is destroyed). `source/tests/worker_destructor_test.cpp` reproduces the old pattern with the real `THREADING_INFO` (it hangs, killed after 4 s) and shows the fixed one finishing. Not run inside a real olli.
 - **Bug A (open): where the garbage size came from.** 0x15ea9ac34000 is pointer-like, a third request was exactly 128 KiB bigger: a container with a torn or uninitialised length (or earlier heap corruption) asked `operator new` for ~24 TB. Past crashes were also in `TOOL_WORKER_CLASS::thread_main`, but a read of tool_worker.cpp/.h found every access under `state_mutex` (get_pending_result/event use try_lock, fine), so the victim thread may not be the culprit. Added a diagnostic instead of guessing: `main.cpp` `out_of_memory_handler()` + `std::set_new_handler(...)` right after `install_crash_handler()` - the next failed allocation writes `[OOM] ... backtrace of the thread that asked` to crash_log.txt (first failure only, nothing allocated inside it) and then throws `std::bad_alloc` as before. Checked on a stand-alone 24 TB request (names the calling function); the real olli handler is the same code, not triggered live. With bug B fixed the bad_alloc now unwinds cleanly, prints `[FATAL] ... std::bad_alloc`, returns 1 and the supervisor restarts olli.
 - **Next if it recurs:** read the `[OOM]` backtrace in crash_log.txt; if it points at an innocent line, suspect heap corruption elsewhere and run a scratch olli under AddressSanitizer / `libc_malloc_debug` (needs ron's olli stopped for the remote-tool port).
+
+## 2026-12-05 - model switching and failover, error reporting, timestamps (committed)
+
+- **Switch and failover:** one `ai_root`, `PROPS.backend` checked per request, `set_ai_backend` tool, Gemini -> Ollama failover. Design in
+  [AI_BACKENDS.md](AI_BACKENDS.md). The user's choices: a switch does not survive a restart; after a failover olli does not retry the first model;
+  get it working first. Mine, noted as best guesses: main chat only, no Ollama -> Gemini failover.
+- **Errors:** AI request failures go to the system box and debug log, spoken as "SYSTEM ERROR: ..." for the main chat (user's wording; espeak-ng
+  may not sound any different for capitals - not heard yet).
+- **Memory summaries:** consolidation asked in a `system` message, which the qwen3 template moves to the top, so the model repeated its last reply
+  and that was saved as the summary. Now a `user` message.
+- **Clock:** `get_clock_time` said to call it "for every request" and both models did. Reworded (`tools/clock/clock.cpp`).
+- **Status:** `get_ai_status` tool ("what model are you on?"), small version the user chose. Not built: counting Gemini requests/tokens (would need saving to a
+  file to survive restarts) and the reason for a failover (needs a line in `gemini_generate()`).
+- **Timestamps:** every `Message` has a Unix `timestamp`, saved, not sent to any model. Open: whether the model should see it (idea: add a readable
+  stamp to the user's messages only, on the copy that is sent; or a tool that searches and counts in code).
+
+Still open:
+- Failover not seen against a real Gemini outage.
+- `ai_root.cpp` relays a background task's report to the main chat in a `system` message - likely the same template trap as consolidation (not checked).
+- The hue tool silently ignores settings it does not know (`color`, `bri`, `colormode`), so a colour request can fail while the model claims success.
+- Two "unreadable data" parse errors and the history load/save errors still print with `std::cerr`.

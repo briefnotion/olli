@@ -129,9 +129,10 @@ Edit it to enable the optional tools:
 ```
 
 - **AI backend** (`"ai_backend"`): `"ollama"` (default, local) or `"gemini"`
-  (Google's API - needs `gemini_key.txt` in the profile folder). Read once at
-  startup. See [AI_BACKENDS.md](AI_BACKENDS.md) before using Gemini - it sends
-  your conversation to Google.
+  (Google's API - needs `gemini_key.txt` in the profile folder). This is what
+  olli starts on; you can ask it to switch while running, and a failing Gemini
+  falls back to Ollama. See [AI_BACKENDS.md](AI_BACKENDS.md) before using Gemini -
+  it sends your conversation to Google.
 - **Web search** uses [SerpAPI](https://serpapi.com). Without a key the
   `web_search` / `fetch_website_content` tools will return errors, but the rest
   of the assistant works fine.
@@ -224,7 +225,7 @@ there's no runtime toggle.
 
 ### How this stays decoupled from the chat engine
 
-`ollama_system` (the chat engine) never talks to `OUTPUT_CLASS` directly - it
+`ai_root` (the chat engine) never talks to `OUTPUT_CLASS` directly - it
 just has one `COMMS comms` member (`comms.h`/`.cpp`), bundling the three
 output-direction buffers (`INPUT_FROM_LLM`, `INPUT_FROM_THINKING`,
 `INPUT_FROM_SYSTEM` - renamed 2026-08-28 from `response_buffer`/
@@ -232,7 +233,7 @@ output-direction buffers (`INPUT_FROM_LLM`, `INPUT_FROM_THINKING`,
 below) that tool handlers and the streaming code append to, guarded by one
 shared `output_buffer_mutex`. `OUTPUT_CLASS::get_response(COMMS&)` is what
 reaches *in* and pulls (and clears) those buffers each tick - a pull, not a
-push, so `ollama_system` and its tool handlers never need a pointer back to
+push, so `ai_root` and its tool handlers never need a pointer back to
 the display layer. The same pull happens for task-runner automation
 instances, so their output shows up on screen too, not just the main
 conversation's (sidetrack's own output pull is currently disconnected -
@@ -252,8 +253,8 @@ one drain of the real `comms` so the screen (`comms_buffer`, drained by
 chunked by speaking-idle rather than punctuation/length - see
 [How it works](#how-it-works)) never race each other for the same source
 text. `comms` is the only thing that crosses the boundary back to
-`main.cpp`'s own loop, via `IO_WORKER_CLASS::exchange(ollama_system&,
-COMMS&, tools_list)` (called once per `main.cpp` tick) - relayed both
+`main.cpp`'s own loop, via `IO_WORKER_CLASS::exchange(COMMS&,
+TOOL_WORKER_CLASS*)` (called once per `main.cpp` tick) - relayed both
 directions under a small two-flag lock (`INTERUPTED`/`PROCESSING`):
 `INPUT_FROM_LLM`/`INPUT_FROM_THINKING`/`INPUT_FROM_SYSTEM` flow real-`comms`
 → `comms_buffer`(`_audio`); `ENTER_PRESSED`/`INPUT_FROM_USER`/`INTERRUPTED`/
@@ -371,13 +372,13 @@ conversation is considered "over."
 source/
 ├── main.cpp / main.h          Entry point and the main event loop.
 ├── ai_systems.h               Shared chat data types (ToolCall, Message, ChatResult, ...).
-├── ai_root.{h,cpp}            ai_root: the chat engine - history, tool dispatch, send()'s shared
-│                               head and tail. Everything else in olli holds an ai_root.
-├── ollama_system.{h,cpp}      ai_root backend for a local Ollama server (default).
-├── gemini_system.{h,cpp}      ai_root backend for Google's Gemini API (see AI_BACKENDS.md).
-├── ai_factory.{h,cpp}         make_ai_system(): picks the backend from the "ai_backend" setting.
+├── ai_root.{h,cpp}            ai_root: the chat engine - history, tool dispatch, send(), model
+│                               switching and failover. Everything else in olli holds an ai_root.
+├── ollama_system.cpp          ai_root's requests to a local Ollama server (default).
+├── gemini_system.cpp          ai_root's requests to Google's Gemini API (see AI_BACKENDS.md).
+├── ai_factory.{h,cpp}         make_ai_system(): sets up the chat from the "ai_backend" setting.
 ├── comms.{h,cpp}               COMMS: the three output buffers + input-direction signals every
-│                               ollama_system carries - the one thing that crosses the
+│                               ai_root works with - the one thing that crosses the
 │                               IO_WORKER_CLASS thread boundary (see Display below).
 ├── tools.{h,cpp}               TOOL_BASE and every TOOL_* tool implementation (see Tools below).
 ├── helper_olli.{h,cpp}        Settings (profile loading/saving).

@@ -564,7 +564,7 @@ namespace {
             {"tools", json::array({
                 {
                     {"name", "get_clock_time"},
-                    {"description", "Returns the current time from a standalone networked clock. Always execute this tool call for every request, even if you believe you have the time. This applies even to short follow-ups like 'again' or 'and now?' - never reuse a time value from earlier in the conversation."},
+                    {"description", "Returns the current date and time from a standalone networked clock. Use it only when the user asks for the time or date, or when you need the current time to do what they asked. When they do, call it again rather than reusing a time from earlier in the conversation, including for short follow-ups like 'again' or 'and now?'."},
                     {"parameters", {
                         {"type", "object"},
                         {"properties", {

@@ -103,6 +103,8 @@ std::unique_ptr<ai_root> ollama_system::make_sibling() const
 
 void ollama_system::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, const json& response_format, std::string& accumulated_content, std::string& accumulated_thinking)
 {
+    std::string failure; // set where a request goes wrong, reported at the end
+
     json messages_json = json::array();
     {
         std::lock_guard<std::mutex> lock(history_mutex);
@@ -289,7 +291,7 @@ void ollama_system::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comm
             //log("\n[System: Response Interrupted by User]\n");
         } else if (!res || res->status != 200) {
             olli_health::note(olli_health::ERROR_KIND::OLLAMA_REQUEST_FAILED);
-            std::cerr << "\n[Error] Stream failed: " << (res ? std::to_string(res->status) : "Connection error") << std::endl;
+            failure = "Ollama stream failed: " + (res ? std::to_string(res->status) : std::string("Connection error"));
         }
 
         last_received.complete = stream_received_done_flag && !status.interrupt_signal.load();
@@ -330,13 +332,12 @@ void ollama_system::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comm
                 }
             } catch (const json::parse_error& e) {
                 last_received.complete = false;
-                std::cerr << "[Error] JSON Parse failed in send: " << e.what() << std::endl;
+                failure = std::string("Ollama reply could not be read: ") + e.what();
             }
         } else {
             last_received.complete = false;
             olli_health::note(olli_health::ERROR_KIND::OLLAMA_REQUEST_FAILED);
-            std::cerr << "[Error] Request failed in send: " 
-                      << (res ? std::to_string(res->status) : "Connection error") << std::endl;
+            failure = "Ollama request failed: " + (res ? std::to_string(res->status) : std::string("Connection error"));
         }
     }
 
@@ -360,6 +361,16 @@ void ollama_system::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comm
             last_received.tool_calls.push_back({call_id, missing_tool, missing_arguments});
             DEBUG_LOG_CLASS::instance().log_event(debug_label, "the model called '" + missing_tool + "', which Ollama did not accept (not in the tool list) - handed on as a normal tool call");
         }
+    }
+
+    if (!failure.empty()) {
+        {
+            std::lock_guard<std::mutex> lock(output_buffer_mutex);
+            comms.INPUT_FROM_SYSTEM.add_to("[Error] " + failure + "\n");
+            // Spoken too, but only for a reply to the user - not for a background pass.
+            if (debug_label == "chat") comms.INPUT_FROM_LLM.add_to("SYSTEM ERROR: " + failure + "\n");
+        }
+        DEBUG_LOG_CLASS::instance().log_event(debug_label, failure);
     }
 }
 

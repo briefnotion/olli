@@ -499,6 +499,10 @@ void gemini_system::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comm
             if (!retryable || already_showing || attempt == 3) break;
 
             DEBUG_LOG_CLASS::instance().log_event(debug_label, "gemini " + detail + " - retrying");
+            {
+                std::lock_guard<std::mutex> lock(output_buffer_mutex);
+                comms.INPUT_FROM_SYSTEM.add_to("[Gemini] Request failed, retrying...\n");
+            }
             int wait_ms = (attempt == 0) ? 3000 : (attempt == 1 ? 8000 : 15000);
             for (int waited = 0; waited < wait_ms && !status.interrupt_signal.load(); waited += 200)
                 std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -507,8 +511,14 @@ void gemini_system::backend_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comm
 
     if (!request_ok && !status.interrupt_signal.load()) {
         olli_health::note(olli_health::ERROR_KIND::GEMINI_REQUEST_FAILED);
-        std::cerr << "\n[Error] Gemini request failed: " << failure << std::endl;
-        DEBUG_LOG_CLASS::instance().log_event(debug_label, "gemini request failed: " + failure);
+        failure = "Gemini request failed: " + failure;
+        {
+            std::lock_guard<std::mutex> lock(output_buffer_mutex);
+            comms.INPUT_FROM_SYSTEM.add_to("[Error] " + failure + "\n");
+            // Spoken too, but only for a reply to the user - not for a background pass.
+            if (debug_label == "chat") comms.INPUT_FROM_LLM.add_to("SYSTEM ERROR: " + failure + "\n");
+        }
+        DEBUG_LOG_CLASS::instance().log_event(debug_label, failure);
     }
     last_received.complete = request_ok && got_finish && !status.interrupt_signal.load();
 }

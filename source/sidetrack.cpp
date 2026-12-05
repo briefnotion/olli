@@ -749,8 +749,14 @@ void SIDETRACK_CLASS::run_consolidation(ai_root& main_instance)
             DEBUG_LOG_CLASS::instance().log_event("sidetrack-consolidate",
                 "squashing " + std::to_string(overflow_count) + " messages at level " + std::to_string(level));
 
-            blank_comms.INPUT_FROM_USER.set("What happened in all your memory? Summarize it.");
-            SIDETRACK_CHAT_INSTANCE->send(nullptr, blank_comms, "system");
+            // Sent as "user", not "system": the model's template moves every
+            // system message to the very top, which left this request
+            // unasked at the end of the transcript - the model repeated its
+            // own last reply, and that was saved as the summary.
+            blank_comms.INPUT_FROM_USER.set("Summarize the conversation above. Do not answer or continue it. "
+                "Write one short paragraph with the key facts about the user, any decisions or plans, "
+                "and what the user asked for.");
+            SIDETRACK_CHAT_INSTANCE->send(nullptr, blank_comms, "user");
 
             std::string summary_text = SIDETRACK_CHAT_INSTANCE->last_received.response;
             if (SIDETRACK_CHAT_INSTANCE->last_received.complete && !summary_text.empty())

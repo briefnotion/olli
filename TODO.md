@@ -5343,3 +5343,24 @@ Still open:
   `tools_task_script.*`. Added to `source/CMakeLists.txt`; `ai_root.cpp` includes the new header (it creates the tool).
 - Older entries above that say the runner is in `tools.cpp` are left as written; comments in the code that named `tools.cpp` for the runner now name the new file.
 - Done first so the coming changes to the script language show up as small diffs.
+
+## 2026-12-21 - new task language, stage 1: the line parser (uncommitted, not used by anything yet)
+
+Design agreed with the user, in short. Same loop, `SCRIPT_STATE` and one function per command; only the way a line is read changes. One statement per line, `//`
+comments, text in `"quotes"` joined with `+`, every variable a string, numbers only as literal arguments. Old `.task` files will be converted (not kept).
+
+- Talking: `to_user("t")` screen only; `to_history("t")` screen + history as an assistant message, no model call; `to_ai("t")` user turn, the model replies, both go to
+  screen and history (`x = to_ai(...)` also keeps the reply - found when converting the resume task, `file_append` needs it); `x = ask_user("t"[, seconds])` asks, the
+  answer comes back (`""` on timeout), question (assistant) and answer (user) go to the history; `x = ask_ai("t")` quiet, sees the history, leaves nothing in it, tools
+  off, returns the reply.
+- Deciding: `if (a is "description")` - the model judges the text of `a` alone (no history) and answers true / false / maybe; `if (a == "text")` exact match, true/false
+  only. Under it, the lines `true:` / `maybe:` / `false:`, each followed by ONE statement (use `call` for more); a missing branch means carry on.
+- Flow: `label x` / `goto x`, `sub x` ... `end sub` / `call x` / `return`, `run("task")`, `pause()`, `wait_for_result()`, `stop()`.
+- Other: `x = "a" + y`, `x = file_in("f")`, `file_append("f", x)`, `keyboard_input("on")`, `tts_output("on")`, `echo_input("on")`.
+- **Runaway guard (to build with `goto`, stage 3):** a cap on `goto` jumps and on model calls per run; going over stops the script with a `SCRIPT ERROR`. Without it a
+  "maybe: goto again" can loop forever and use up the Gemini free quota. Limits not chosen yet.
+- New waits (`ask_ai`, `is`) must carry the cut-off-reply check from the 2026-12-21 freeze fix from the start.
+- Stages: 1 parser (this), 2 variables + `to_user`/`to_history`/`to_ai`/`ask_user`, 3 `if` + `goto` + the guard, 4 the rest, convert every script, rewrite AUTOMATIONS.md.
+- Stage 1 = `source/tools_task_parse.h/.cpp` (`parse_task_line()`, `evaluate_expr()`), added to CMakeLists.txt. Checks at parse time: unknown function, argument
+  count, a result that must (`ask_ai`, `file_in`) or can't (`to_user`) be kept, reserved words as names, a branch holding anything but one plain statement, quotes,
+  escapes. Tested offline: 72 checks including every line of the converted resume task.

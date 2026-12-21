@@ -5364,3 +5364,38 @@ comments, text in `"quotes"` joined with `+`, every variable a string, numbers o
 - Stage 1 = `source/tools_task_parse.h/.cpp` (`parse_task_line()`, `evaluate_expr()`), added to CMakeLists.txt. Checks at parse time: unknown function, argument
   count, a result that must (`ask_ai`, `file_in`) or can't (`to_user`) be kept, reserved words as names, a branch holding anything but one plain statement, quotes,
   escapes. Tested offline: 72 checks including every line of the converted resume task.
+
+## 2026-12-21 - new task language, stage 2: variables and the five talking functions (uncommitted)
+
+- A script with a `LANGUAGE: 2` header line (new `TASK_SIMPLE::language`, read by the loader in `tools_helper.cpp`) is run by the new dispatcher
+  `command_get_line()` (`tools_task_script.cpp`) instead of `command_get_command()`. Scripts without it run exactly as before.
+- Working so far: `x = "text" + y`, `to_user`, `to_history` (assistant message), `to_ai` (a user turn; `x = to_ai(...)` keeps the reply), `ask_user("q")` and
+  `ask_user("q", seconds)` (question into the history as an assistant message, the typed answer as a user message, `""` when the time runs out), `//` comments.
+  Every other function, and `if` / `goto` / `sub`, stops the script with `SCRIPT ERROR: ... not available yet`. A bad line stops it with the parser's message and the line.
+- New: `SCRIPT_VARIABLES` (values + the name of the variable being filled), `SCRIPT_STATE::WAIT_USER_ANSWER` with `command_wait_user_answer()`. Changed: `advance_script_state()`
+  and `command_wait_response()` got the variables parameter, `handle_tool()` (`tools_task_runner.cpp`) declares and passes them. `command_wait_ask()` and the old dispatcher are untouched.
+- Tested (fake Ollama server + a harness that runs the real `TOOL_TASK_RUNNER`): history order sent to the model was system / to_history / question / typed answer / prompt;
+  variables carried through `+`; the timed ask gave `""` after 1 s; four bad scripts stopped after their first line; an old-language script still sent exactly the same requests.
+  Line by line (`command_get_line()` called directly): every error message above. Not tested: a real model, the real keyboard, consecutive assistant messages on Gemini.
+- Next, stage 3: `if` (`is` / `==`) with `true:` / `maybe:` / `false:`, `label` / `goto`, the runaway guard, `ask_ai`.
+
+## 2026-12-21 - new task language, stages 3 and 4: if / goto / ask_ai / the rest of the commands (uncommitted, on top of stage 2)
+
+- **Stage 3** (`tools_task_script.cpp`): `if (a is "...")` (a private model call: a fresh instance, no tools, no history, answers true / false / maybe through the
+  existing yes/no/maybe structured answer) and `if (a == "...")` (exact, no model call), the `true:` / `maybe:` / `false:` branch lines (one statement each; a missing branch
+  carries on after the block; `==` with a `maybe:` is an error), `label` / `goto`, `x = ask_ai("...")` (private instance with a copy of the history; nothing is added to the script's history).
+  The runaway guard: 1000 gotos or 300 model requests per run, then a `SCRIPT ERROR` (`MAX_GOTO_JUMPS`, `MAX_MODEL_CALLS`). New state `WAIT_QUIET_RESPONSE` /
+  `command_wait_quiet()`; its reply-cut-off check is the same as the 12-21 freeze fix. `SCRIPT_VARIABLES` now owns the private instance and joins its thread when the run ends.
+- **Stage 4**: `sub` / `end sub` / `call` / `return` (same 16-deep limit as `[GOSUB]`), `run("task")` (the name is handed to the runner in `variables.run_name`; the RUN_TASK
+  branch in `tools_task_runner.cpp` reads it for `LANGUAGE: 2` scripts), `pause()`, `wait_for_result()`, `stop()`, `file_in("f")` (`""` if missing), `file_append("f", text)`,
+  `keyboard_input` / `tts_output` / `echo_input` (`"on"` / `"off"`). `command_get_line()` and `command_wait_quiet()` now also take `files_dir` and `call_stack`.
+- **Docs and samples**: new `TASK_LANGUAGE.md` (the whole language); a pointer in `AUTOMATIONS.md`; `sample_scripts/language2/` has print_test, fitter_status, leaving_home,
+  welcome_home, branch_test and resume_process converted. NOT converted: haunted_lighthouse, lighthouse_adventure, system_test, wellness_check (their `[IF]` lines judged the story as told;
+  they need rewording and a real model to try). No profile scripts (`~/olli_files_*/scripts`) were touched; old-language scripts still run unchanged.
+- **Tested** with a fake Ollama server and the real task runner: every branch of `==` and `is` (the fake answered yes / no / maybe / cut off), `ask_ai` seeing the history and leaving none,
+  300-request and 1000-jump guards, subs (call, return from a branch, 16-deep recursion stop), stop, the settings, `file_in` / `file_append` / `pause` with a typed Enter, `run()` of a
+  nested task, converted samples end to end, and the error text of every failing case. **Not tested:** a real model (how well "maybe" is judged), the real keyboard, the real Gemini.
+- **Pre-existing, noticed**: after a nested `[RUN:]` / `run()` the report the main chat receives lacks the lines the parent added after the run (the old language does the same);
+  the lines do run (checked with a file).
+- **Mistake during testing (mine)**: one test binary was linked against olli's own `main.cpp.o` by mistake, so about eight real olli copies started from the scratchpad (they created
+  `~/olli_files_0` with default files, and crashed/were stopped by me by process id). The directory `~/olli_files_0` is still there for the user to delete; nothing else in it matters.

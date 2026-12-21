@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -51,7 +52,46 @@ enum class SCRIPT_STATE
     // which this file has no access to.
     RUN_TASK,
 
+    // ask_user("...") in the new language (LANGUAGE: 2) - wait for the typed
+    // answer (or the time limit), then keep it in a variable. Not WAIT_ASK:
+    // that one sends what was typed on to the model, this one must not.
+    WAIT_USER_ANSWER,
+
+    // A private call to the model - the "is" of an if, or ask_ai - is running.
+    // command_wait_quiet() takes the answer (the branch, or the variable).
+    WAIT_QUIET_RESPONSE,
+
     DONE
+};
+
+// The variables of a running LANGUAGE: 2 script, plus the name of the variable
+// the current call is waiting to fill (to_ai or ask_user, which take more than
+// one tick). A plain local in TOOL_TASK_RUNNER::handle_tool() (tools_task_runner.cpp),
+// threaded through advance_script_state() like call_stack is - a [RUN:name] task
+// has its own, so variables never leak between tasks. Every value is a string.
+struct SCRIPT_VARIABLES
+{
+    SCRIPT_VARIABLES();
+    ~SCRIPT_VARIABLES();
+
+    std::map<std::string, std::string> values;
+    std::string pending_target;     // "" = the call in progress keeps no result
+
+    // The private model call behind ask_ai and the "is" of an if: its own
+    // instance and comms, made the first time they are needed. quiet_is_judge
+    // says which of the two is running (true = an "is").
+    std::unique_ptr<ai_root> quiet_chat;
+    std::unique_ptr<COMMS> quiet_comms;
+    bool quiet_is_judge = false;
+
+    // run("name"): the task to start. TOOL_TASK_RUNNER::handle_tool() reads it in
+    // the RUN_TASK state (tools_task_runner.cpp).
+    std::string run_name;
+
+    // The runaway guard: how much this run has done so far. See
+    // MAX_GOTO_JUMPS and MAX_MODEL_CALLS (tools_task_script.cpp).
+    int jumps = 0;
+    int model_calls = 0;
 };
 
 // Confines a task-authored name to a single path segment - used both for a
@@ -191,10 +231,29 @@ void command_get_command(SCRIPT_STATE& state, size_t& i, std::string& current_in
 void command_wait_enter(SCRIPT_STATE& state, size_t& i, COMMS& instance_comms, bool& keyboard_was_enabled);
 void command_wait_ask(SCRIPT_STATE& state, std::string& current_input, COMMS& instance_comms, bool& keyboard_was_enabled);
 void command_execute_command(SCRIPT_STATE& state, const std::string& current_input, ai_root& instance, COMMS& instance_comms, TOOL_WORKER_CLASS* tool_worker);
-void command_wait_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, COMMS& instance_comms);
+void command_wait_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, COMMS& instance_comms, SCRIPT_VARIABLES& variables);
 // WAIT_IF_RESPONSE - when the answer arrives, show it and set i to the start
 // of the matching branch.
 void command_wait_if_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, const TASK_SIMPLE& found_task, COMMS& instance_comms);
+
+// The LANGUAGE: 2 dispatcher - the counterpart of command_get_command() for the
+// function-style language. Reads the line at i with parse_task_line()
+// (tools_task_parse.h) and runs it. So far (stage 2 of the language rewrite):
+// every function and statement of the language: assignment, to_user, to_history,
+// to_ai, ask_user, ask_ai, if (== and is) with its true: / maybe: / false:
+// branches, label, goto, sub / call / return, run, pause, wait_for_result,
+// stop, file_in, file_append and the three settings. A line that is not one of
+// those stops the script with a SCRIPT ERROR.
+void command_get_line(SCRIPT_STATE& state, size_t& i, std::string& current_input, const TASK_SIMPLE& found_task, ai_root& instance, COMMS& instance_comms, bool& keyboard_was_enabled, SCRIPT_VARIABLES& variables, std::chrono::steady_clock::time_point& ask_deadline, const std::filesystem::path& files_dir, std::vector<size_t>& call_stack);
+
+// WAIT_QUIET_RESPONSE - when the private call is done: for ask_ai, keeps the reply
+// in its variable; for the "is" of an if, takes the true / maybe / false branch.
+// A reply that was cut off stops the script, like command_wait_response() does.
+void command_wait_quiet(SCRIPT_STATE& state, size_t& i, std::string& current_input, const TASK_SIMPLE& found_task, ai_root& instance, COMMS& instance_comms, bool& keyboard_was_enabled, SCRIPT_VARIABLES& variables, std::chrono::steady_clock::time_point& ask_deadline, const std::filesystem::path& files_dir, std::vector<size_t>& call_stack);
+
+// WAIT_USER_ANSWER - when the answer is typed (or the ask_user time limit has
+// passed, giving ""), puts it in the variable and goes on to the next line.
+void command_wait_user_answer(SCRIPT_STATE& state, size_t& i, ai_root& instance, COMMS& instance_comms, bool& keyboard_was_enabled, SCRIPT_VARIABLES& variables, std::chrono::steady_clock::time_point& ask_deadline);
 
 // Drives the state machine one tick - called once per iteration of
 // TOOL_TASK_RUNNER::handle_tool()'s while loop (tools_task_runner.cpp). Just dispatch -
@@ -205,6 +264,6 @@ void command_wait_if_response(SCRIPT_STATE& state, size_t& i, ai_root& instance,
 // tool_worker is the caller's own (nullable) - only EXECUTE_COMMAND
 // actually needs it (forwarded to command_execute_command()'s own send()
 // call), but every state gets it passed down for a uniform signature.
-void advance_script_state(SCRIPT_STATE& state, size_t& i, std::string& current_input, const TASK_SIMPLE& found_task, ai_root& instance, COMMS& instance_comms, TOOL_WORKER_CLASS* tool_worker, const std::filesystem::path& files_dir, bool& keyboard_was_enabled, std::vector<size_t>& call_stack, std::chrono::steady_clock::time_point& ask_deadline);
+void advance_script_state(SCRIPT_STATE& state, size_t& i, std::string& current_input, const TASK_SIMPLE& found_task, ai_root& instance, COMMS& instance_comms, TOOL_WORKER_CLASS* tool_worker, const std::filesystem::path& files_dir, bool& keyboard_was_enabled, std::vector<size_t>& call_stack, std::chrono::steady_clock::time_point& ask_deadline, SCRIPT_VARIABLES& variables);
 
 #endif

@@ -7,6 +7,13 @@ disk. Scripts are plain `.task` files under a profile's own
 fresh on every `run_automation_task` call, so adding, editing, or removing a
 `.task` file takes effect immediately, no restart needed.
 
+> **There are two task languages.** This file describes the original one, with
+> `[MARKER]` commands. A script that has a `LANGUAGE: 2` header line is written
+> in the newer function-style language (variables, `ask_user(...)`, `if (x is
+> "...")`), described in [TASK_LANGUAGE.md](TASK_LANGUAGE.md). Scripts without
+> that line keep working exactly as described here, and the converted samples
+> are in `sample_scripts/language2/`.
+
 A `.task` file looks like:
 
 ```

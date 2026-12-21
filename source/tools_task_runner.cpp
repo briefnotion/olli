@@ -234,6 +234,10 @@ void TOOL_TASK_RUNNER::handle_tool(IO_WORKER_CLASS& io_worker, ai_root& chat, st
         // (tools_task_script.h). Empty whenever the script is not inside a sub.
         std::vector<size_t> call_stack;
 
+        // The variables of a LANGUAGE: 2 script - see SCRIPT_VARIABLES
+        // (tools_task_script.h). Empty and unused by the old language.
+        SCRIPT_VARIABLES variables;
+
         // When the current [ASK:seconds...] gives up waiting - see
         // command_ask() (tools_task_script.h). A default-constructed
         // time_point means the wait in progress has no time limit.
@@ -380,8 +384,10 @@ void TOOL_TASK_RUNNER::handle_tool(IO_WORKER_CLASS& io_worker, ai_root& chat, st
             else if (state == SCRIPT_STATE::RUN_TASK)
             {
                 // [RUN:name] - "[RUN:" is 5 chars; the trailing "]" is 1 more.
+                // [RUN:name] in the old language; run("name") in LANGUAGE: 2 leaves
+                // the name in the variables (command_get_line()).
                 const std::string& run_line = found_task.COMMANDS[i];
-                std::string run_name = run_line.substr(5, run_line.size() - 5 - 1);
+                std::string run_name = (found_task.language == 2) ? variables.run_name : run_line.substr(5, run_line.size() - 5 - 1);
 
                 bool run_known = std::any_of(
                     task_manager.TASK_LIST.begin(),
@@ -418,7 +424,7 @@ void TOOL_TASK_RUNNER::handle_tool(IO_WORKER_CLASS& io_worker, ai_root& chat, st
             }
             else
             {
-                advance_script_state(state, i, current_input, found_task, instance, instance_comms, tool_worker, files_dir, keyboard_was_enabled, call_stack, ask_deadline);
+                advance_script_state(state, i, current_input, found_task, instance, instance_comms, tool_worker, files_dir, keyboard_was_enabled, call_stack, ask_deadline, variables);
             }
 
             io_worker.exchange(instance_comms, tool_worker);

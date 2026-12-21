@@ -1,0 +1,20 @@
+NAME: branch test
+PURPOSE: Answer questions briefly and honestly.
+DIRECTORY: branch_test
+LANGUAGE: 2
+---
+// A model-judged if: the text on the left is judged against the description on
+// the right, and the answer is true, maybe or false. Each branch is one line.
+to_user("Starting branch test.")
+
+if ("The sky is blue on a clear day." is "a true statement")
+    true: to_user("The model said yes.")
+    false: to_user("The model said no.")
+    maybe: to_user("The model wasn't sure.")
+
+if ("Pluto is a planet." is "a statement that experts agree is true - maybe if experts disagree")
+    true: to_user("The model said yes.")
+    false: to_user("The model said no.")
+    maybe: to_user("The model wasn't sure.")
+
+to_user("Branch test complete.")

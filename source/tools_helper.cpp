@@ -75,6 +75,8 @@ void TASK_SIMPLE_MANAGER::load_all_task(const std::filesystem::path& scripts_dir
                     tmp_task.TASK_DIRECTORY = value;
                 else if (parse_header_line(line, "DELAY_TOOL_RETURNS", value))
                     tmp_task.delay_tool_returns = (value != "false");
+                else if (parse_header_line(line, "LANGUAGE", value))
+                    tmp_task.language = (value == "2") ? 2 : 1;
             }
             else if (!line.empty())
             {

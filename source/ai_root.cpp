@@ -5,6 +5,7 @@
 #include "health.h"
 #include "protected_slots.h"
 #include "tools_info.h"
+#include "tools_task_runner.h"
 #include "io_worker.h"
 #include "user_io.h"
 #include "tool_worker.h"
@@ -907,9 +908,9 @@ void ai_root::process(IO_WORKER_CLASS& io_worker, CLASS_SYSTEM* system, std::vec
         //
         // Passes *this* process() call's own tools_list, not some private
         // one of task_instance's - a background task (currently only ever
-        // TOOL_TASK_RUNNER's automation instances, tools.cpp) already gets
+        // TOOL_TASK_RUNNER's automation instances, tools_task_runner.cpp) already gets
         // fully drained by its own synchronous send()/process() loop before
-        // handle_tool() returns (see tools.cpp), so by the time this reaches
+        // handle_tool() returns (see tools_task_runner.cpp), so by the time this reaches
         // here there's nothing left pending to actually dispatch - the very
         // next completion check below erases it. Reusing the parent's own
         // tools_list keeps this call always-valid without needing to keep a

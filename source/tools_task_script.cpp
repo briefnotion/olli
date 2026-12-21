@@ -129,7 +129,7 @@ void command_print(size_t& i, COMMS& instance_comms, const std::string& command)
 }
 
 // files_dir is OLLI_DIRECTORY/files/<sanitized TASK_DIRECTORY or TASK_NAME>
-// (see TOOL_TASK_RUNNER::handle_tool(), tools.cpp) - a plain local there,
+// (see TOOL_TASK_RUNNER::handle_tool(), tools_task_runner.cpp) - a plain local there,
 // not working_dir, and not cleaned up when handle_tool() returns: unlike
 // working_dir's own scratch space, whatever FILE_IN/FILE_APPEND leaves in
 // files_dir is meant to persist indefinitely.
@@ -712,7 +712,7 @@ void command_execute_command(SCRIPT_STATE& state, const std::string& current_inp
     instance.chat_thread = std::thread([&instance, tool_worker, &instance_comms, response_format]()
     {
         // Real tool_worker, not nullptr - the caller's own (TOOL_TASK_RUNNER::
-        // handle_tool(), tools.cpp), shared the same way tools_list already
+        // handle_tool(), tools_task_runner.cpp), shared the same way tools_list already
         // is, so a script's own commands can actually reach a remote tool.
         instance.send(tool_worker, instance_comms, "user", response_format);
         instance.is_processing = false;
@@ -828,7 +828,7 @@ void command_wait_if_response(SCRIPT_STATE& state, size_t& i, ai_root& instance,
     // Take the question and its one-word answer back out of the history. Left
     // there, the raw {"answer":"yes"} gets copied by later lines of the script
     // and shows up in the report the main chat is given when the script ends
-    // (handle_tool(), tools.cpp). A rewritten "Answer: yes" turned out to be
+    // (handle_tool(), tools_task_runner.cpp). A rewritten "Answer: yes" turned out to be
     // copied too: after a few of them the narrator started replying "Answer:
     // yes" to ordinary lines. The branch taken is all the script needs to
     // remember. The thread is already joined above.
@@ -905,7 +905,7 @@ void advance_script_state(SCRIPT_STATE& state, size_t& i, std::string& current_i
 
         // No-op here on purpose - see SCRIPT_STATE::WAIT_TOOL_RESULT's own
         // comment (tools_task_script.h). TOOL_TASK_RUNNER::handle_tool()'s
-        // own loop (tools.cpp) checks for this state itself and resolves it
+        // own loop (tools_task_runner.cpp) checks for this state itself and resolves it
         // once something lands in its held_results/held_events.
         case SCRIPT_STATE::WAIT_TOOL_RESULT:
             break;

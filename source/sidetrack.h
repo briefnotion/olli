@@ -23,7 +23,7 @@ class SIDETRACK_CLASS
         // COMMS-ownership move in ai_root.h) is built locally, on the fly,
         // wherever it's actually needed (create(), and later whatever
         // function actually calls .send()/.process()) - same pattern
-        // tools.cpp's task-runner automation instance uses - rather than
+        // tools_task_runner.cpp's task-runner automation instance uses - rather than
         // kept as a member here. Unlike that automation instance's own
         // built-ins-only tools_list, though, this one's second-guess review
         // gets the real tools_list and tool_worker (both passed through

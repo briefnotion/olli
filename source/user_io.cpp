@@ -48,7 +48,7 @@ namespace {
     constexpr int PAIR_USER_INPUT_GREY = 1;
 
     // Bright, distinct pair for a background task-runner automation
-    // instance's own comms (TOOL_TASK_RUNNER::handle_tool(), tools.cpp) -
+    // instance's own comms (TOOL_TASK_RUNNER::handle_tool(), tools_task_runner.cpp) -
     // set on that instance's own instance_comms.INPUT_FROM_LLM_COLOR/
     // INPUT_FROM_USER_COLOR (comms.h) so its output reads as visually
     // separate from the main chat's white/grey. init_pair() calls below,

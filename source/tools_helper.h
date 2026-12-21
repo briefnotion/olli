@@ -40,7 +40,7 @@ class TASK_SIMPLE_MANAGER
 
         // Reads every *.task file directly under scripts_dir into TASK_LIST,
         // replacing whatever was loaded before. Called from
-        // TOOL_TASK_RUNNER::configure() (tools.cpp) once OLLI_DIRECTORY is
+        // TOOL_TASK_RUNNER::configure() (tools_task_runner.cpp) once OLLI_DIRECTORY is
         // known - not from a constructor here, since this class has no way
         // to know the profile's directory on its own.
         void load_all_task(const std::filesystem::path& scripts_dir);

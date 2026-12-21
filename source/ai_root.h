@@ -506,7 +506,7 @@ class ai_root {
         // TOOL_* class, populated in the constructor - see git history if
         // curious). Moved to a reference parameter instead: 'system' being
         // nullable for sidetrack.cpp's background thread and the task-runner
-        // automation instance (tools.cpp) was fine when it only gated a
+        // automation instance (tools_task_runner.cpp) was fine when it only gated a
         // tool's *optional* access to real audio/keyboard/identity - but
         // once tools_list itself lived on CLASS_SYSTEM, that same nullptr
         // would mean "no tools at all" for those two instances, which

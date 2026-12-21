@@ -5335,3 +5335,11 @@ Still open:
 - Still open: Ctrl+C does not stop the `consult_expert` wait loop (the task runner's loop does honour it).
 - Side findings that day, not causes: qwen3:8b about 92% on the GPU (loaded beside olli's ~1 GB speech model), about 11 tokens/s; llama-server has ~3 GB in swap and
   swap was 97% full; `clamd` uses ~1 GB.
+
+## 2026-12-21 - task runner moved to its own files (uncommitted)
+
+- `TOOL_TASK_RUNNER` (the class in `tools.h`, its six member functions in `tools.cpp`) now lives in `source/tools_task_runner.h` / `.cpp`. The code was copied
+  unchanged (checked line for line against the old text); `tools.cpp` went from 1913 to 1354 lines, `tools.h` from 312 to 280. The script state machine is still in
+  `tools_task_script.*`. Added to `source/CMakeLists.txt`; `ai_root.cpp` includes the new header (it creates the tool).
+- Older entries above that say the runner is in `tools.cpp` are left as written; comments in the code that named `tools.cpp` for the runner now name the new file.
+- Done first so the coming changes to the script language show up as small diffs.

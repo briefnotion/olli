@@ -21,7 +21,7 @@ namespace
     // carried in COMMS::INPUT_FROM_LLM_COLOR/INPUT_FROM_USER_COLOR,
     // comms.h) into a CSS color, so the web page can show the same
     // per-instance coloring display_with_ncurses() already does
-    // (task-runner cyan/yellow, delegator magenta/green - see tools.cpp).
+    // (task-runner cyan/yellow, delegator magenta/green - see tools.cpp and tools_task_runner.cpp).
     // Deliberately NOT calling ncurses' own pair_content() to look this
     // up at runtime - that needs ncurses actually initialized (start_
     // color()/init_pair() already run), which wouldn't hold running

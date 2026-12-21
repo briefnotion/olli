@@ -154,6 +154,7 @@ add_executable(olli
     ../source/tools.cpp
     ../source/tools_info.cpp
     ../source/tools_task_script.cpp
+    ../source/tools_task_runner.cpp
     ../source/remote_tools.cpp
     ../source/helper_olli.cpp
     ../source/user_io.cpp

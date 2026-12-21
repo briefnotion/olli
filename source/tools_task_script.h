@@ -19,7 +19,7 @@ class COMMS;
 class TOOL_BASE;
 class TOOL_WORKER_CLASS;
 
-// The states TOOL_TASK_RUNNER::handle_tool()'s while loop (tools.cpp) steps
+// The states TOOL_TASK_RUNNER::handle_tool()'s while loop (tools_task_runner.cpp) steps
 // through to drive one .task script from GET_COMMAND to DONE.
 enum class SCRIPT_STATE
 {
@@ -35,7 +35,7 @@ enum class SCRIPT_STATE
     // TASK_SIMPLE::delay_tool_returns, tools_helper.h). advance_script_
     // state()'s own case for this is a no-op - resolving it needs
     // TOOL_TASK_RUNNER::handle_tool()'s own held_results/held_events
-    // (tools.cpp), which this file deliberately has no access to.
+    // (tools_task_runner.cpp), which this file deliberately has no access to.
     WAIT_TOOL_RESULT,
 
     // [IF]<question> - EXECUTE_IF sends the question the way EXECUTE_COMMAND
@@ -47,7 +47,7 @@ enum class SCRIPT_STATE
 
     // [RUN:name] - run another task to completion, then carry on. Like
     // WAIT_TOOL_RESULT, advance_script_state()'s own case for this is a no-op:
-    // starting a task needs TOOL_TASK_RUNNER::handle_tool() itself (tools.cpp),
+    // starting a task needs TOOL_TASK_RUNNER::handle_tool() itself (tools_task_runner.cpp),
     // which this file has no access to.
     RUN_TASK,
 
@@ -85,7 +85,7 @@ void command_pause(SCRIPT_STATE& state, COMMS& instance_comms, bool& keyboard_wa
 // [ASK]<text>, or [ASK:seconds]<text> / [ASK:seconds,sub_name]<text> - the
 // second and third forms give up waiting after that many seconds. ask_deadline
 // is where that time is kept between ticks (a plain local in TOOL_TASK_RUNNER::
-// handle_tool(), tools.cpp, like i and call_stack); a default-constructed
+// handle_tool(), tools_task_runner.cpp, like i and call_stack); a default-constructed
 // time_point means "no time limit". What a timeout does is command_ask_timed_out()
 // below.
 void command_ask(SCRIPT_STATE& state, COMMS& instance_comms, const std::string& command, bool& keyboard_was_enabled, std::chrono::steady_clock::time_point& ask_deadline);
@@ -98,7 +98,7 @@ void command_wait_for_result(SCRIPT_STATE& state);
 void command_print(size_t& i, COMMS& instance_comms, const std::string& command);
 
 // [RUN:task name] - just the state transition (and a check that a name was
-// given); the loop in TOOL_TASK_RUNNER::handle_tool() (tools.cpp) does the
+// given); the loop in TOOL_TASK_RUNNER::handle_tool() (tools_task_runner.cpp) does the
 // rest. The named task runs on its own, to the end, and when it is done this
 // script goes on with the next line. A task can [RUN] other tasks, or itself;
 // handle_tool() stops the script with an error when that goes too deep.
@@ -139,7 +139,7 @@ void command_end(SCRIPT_STATE& state);
 // MAX_GOSUB_DEPTH (tools_task_script.cpp) stops the script with an error.
 //
 // call_stack holds, for each call still open, the line index to return to. It
-// is a plain local in TOOL_TASK_RUNNER::handle_tool() (tools.cpp), threaded
+// is a plain local in TOOL_TASK_RUNNER::handle_tool() (tools_task_runner.cpp), threaded
 // through advance_script_state() the same way i and current_input are - a
 // static here would be shared by two scripts running at once.
 void command_sub(SCRIPT_STATE& state, size_t& i, const TASK_SIMPLE& found_task, const std::vector<size_t>& call_stack, COMMS& instance_comms);
@@ -197,7 +197,7 @@ void command_wait_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, CO
 void command_wait_if_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, const TASK_SIMPLE& found_task, COMMS& instance_comms);
 
 // Drives the state machine one tick - called once per iteration of
-// TOOL_TASK_RUNNER::handle_tool()'s while loop (tools.cpp). Just dispatch -
+// TOOL_TASK_RUNNER::handle_tool()'s while loop (tools_task_runner.cpp). Just dispatch -
 // each state's actual logic lives in its own command_*() function above.
 // keyboard_was_enabled is TOOL_TASK_RUNNER::handle_tool()'s own persistent
 // local (declared alongside i/current_input/state), threaded through the

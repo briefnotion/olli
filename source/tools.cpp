@@ -1150,7 +1150,8 @@ void TOOL_DELEGATOR::handle_tool(IO_WORKER_CLASS& io_worker, ai_root& chat, std:
     // TOOL_TASK_RUNNER's own WAIT_RESPONSE state, just without the
     // multi-command script driving it (there's only ever one request here).
     bool response_finished = false;
-    while (!response_finished)
+    bool reply_cut_short = false;
+    while (!response_finished && !reply_cut_short)
     {
         instance.process(io_worker, nullptr, tools_list, tool_worker, instance_comms);
 
@@ -1162,6 +1163,12 @@ void TOOL_DELEGATOR::handle_tool(IO_WORKER_CLASS& io_worker, ai_root& chat, std:
         response_finished = !instance.is_processing &&
                              instance.last_received.complete &&
                              instance.last_received.tool_calls.empty();
+
+        // The request is over but the reply never finished: the stream ended
+        // early, the request failed, or it was interrupted. "complete" will
+        // never become true now, so without this the loop waited forever and
+        // froze olli (2026-12-18, a Gemini reply stopped mid-sentence).
+        reply_cut_short = !instance.is_processing && !instance.last_received.complete;
 
         io_worker.exchange(instance_comms, tool_worker);
     }
@@ -1178,6 +1185,16 @@ void TOOL_DELEGATOR::handle_tool(IO_WORKER_CLASS& io_worker, ai_root& chat, std:
     if (result.empty())
     {
         result = "The expert subroutine failed to return a response.";
+    }
+    else if (reply_cut_short)
+    {
+        result += "\n[The expert's reply was cut off here and is incomplete.]";
+    }
+
+    if (reply_cut_short)
+    {
+        comms.INPUT_FROM_SYSTEM.set("[Delegator] The specialist's reply was cut off.\n");
+        io_worker.exchange(comms, tool_worker);
     }
 
     std::string final_report =

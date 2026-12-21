@@ -191,7 +191,7 @@ void command_get_command(SCRIPT_STATE& state, size_t& i, std::string& current_in
 void command_wait_enter(SCRIPT_STATE& state, size_t& i, COMMS& instance_comms, bool& keyboard_was_enabled);
 void command_wait_ask(SCRIPT_STATE& state, std::string& current_input, COMMS& instance_comms, bool& keyboard_was_enabled);
 void command_execute_command(SCRIPT_STATE& state, const std::string& current_input, ai_root& instance, COMMS& instance_comms, TOOL_WORKER_CLASS* tool_worker);
-void command_wait_response(SCRIPT_STATE& state, size_t& i, ai_root& instance);
+void command_wait_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, COMMS& instance_comms);
 // WAIT_IF_RESPONSE - when the answer arrives, show it and set i to the start
 // of the matching branch.
 void command_wait_if_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, const TASK_SIMPLE& found_task, COMMS& instance_comms);

@@ -28,7 +28,7 @@ exactly when it's connected.
 | `get_ai_status` | Says which AI model is answering, which one olli started on, any failover, failed requests, and for the local model how much of it is on the graphics card. See [AI_BACKENDS.md](AI_BACKENDS.md#asking-what-is-running). |
 | `remember_note` | Saves something the user asks Olli to remember (an appointment, a birthday, a fact) as one small text file in `<profile>/collection/Olli_Remembers/`. Save-only: nothing is scheduled or announced. The collection must be created once in `rag_admin` (name `Olli_Remembers`); `rag_tool`'s normal sync then makes the notes searchable within about 10 minutes, and subcon's "Notes and reminders" task reads them. Details below. |
 | `quick_note` | Jots down a quick note exactly as the user said it ("make a quick note that the pin code is 2416") as one small text file in `<profile>/collection/Olli_Quick_Notes/`. Just the words and a save time - no title, context or date. Save-only. |
-| `consult_expert` | Delegates a sub-question to a different persona, spawned as an isolated background sub-agent that answers and hands its result back. A specialist can itself call `consult_expert` (bounded by a nesting depth limit so it can't just loop asking itself the same thing). |
+| `consult_expert` | Delegates a sub-question to a different persona, spawned as an isolated background sub-agent that answers and hands its result back. A specialist can itself call `consult_expert` (bounded by a nesting depth limit so it can't just loop asking itself the same thing). If the specialist's reply is cut off (the connection drops mid-answer), what it said so far is returned with a note that it is incomplete. |
 
 ### get_weather and get_news
 

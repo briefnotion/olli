@@ -766,11 +766,20 @@ void command_wait_ask_for_if(SCRIPT_STATE& state, size_t& i, std::string& curren
     DEBUG_LOG_CLASS::instance().log_message(instance.debug_label, "user", answer);
 }
 
-void command_wait_response(SCRIPT_STATE& state, size_t& i, ai_root& instance)
+void command_wait_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, COMMS& instance_comms)
 {
     if (!instance.is_processing && instance.chat_thread.joinable())
     {
         instance.chat_thread.join();
+    }
+
+    // The request is over but the reply never finished (the stream ended early,
+    // the request failed, or it was interrupted). It can never finish now, so
+    // stop the script instead of waiting forever.
+    if (!instance.is_processing && !instance.last_received.complete)
+    {
+        stop_script(state, instance_comms, "a reply was cut off, so the script was stopped.");
+        return;
     }
 
     bool response_finished = !instance.is_processing &&
@@ -790,6 +799,14 @@ void command_wait_if_response(SCRIPT_STATE& state, size_t& i, ai_root& instance,
     if (!instance.is_processing && instance.chat_thread.joinable())
     {
         instance.chat_thread.join();
+    }
+
+    // Same as command_wait_response(): a finished request with an unfinished
+    // reply can never give an answer, so stop instead of waiting forever.
+    if (!instance.is_processing && !instance.last_received.complete)
+    {
+        stop_script(state, instance_comms, "a reply was cut off, so the script was stopped.");
+        return;
     }
 
     if (instance.is_processing || !instance.last_received.complete)
@@ -879,7 +896,7 @@ void advance_script_state(SCRIPT_STATE& state, size_t& i, std::string& current_i
             break;
 
         case SCRIPT_STATE::WAIT_RESPONSE:
-            command_wait_response(state, i, instance);
+            command_wait_response(state, i, instance, instance_comms);
             break;
 
         case SCRIPT_STATE::WAIT_IF_RESPONSE:

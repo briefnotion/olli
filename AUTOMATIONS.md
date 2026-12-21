@@ -214,6 +214,12 @@ stops the script with a `SCRIPT ERROR` line. A `[GOSUB]` to a name with no
 `[SUB]`, a `[RETURN]`/`[ENDSUB]` with nothing to return to, and a `[SUB]` with
 no `[ENDSUB]` are all `SCRIPT ERROR`s, reported when the script reaches them.
 
+**A reply that is cut off stops the script.** If the model's reply to a line (or to
+an `[IF]` question) ends before it finishes - the connection drops, the request
+fails, or you interrupt it - the script stops with `SCRIPT ERROR: a reply was cut
+off, so the script was stopped.` and the main chat is given what was said so far.
+Before 2026-12-21 the script waited for that reply forever.
+
 After a sub calls itself again and that second attempt finishes, control comes
 back through the first attempt too and carries on from the line after its
 `[GOSUB]`. Put an `[END]` or `[RETURN]` after a retry call if the lines below

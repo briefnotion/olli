@@ -5317,3 +5317,21 @@ Still open:
 - `ai_root.cpp` relays a background task's report to the main chat in a `system` message - likely the same template trap as consolidation (not checked).
 - The hue tool silently ignores settings it does not know (`color`, `bri`, `colormode`), so a colour request can fail while the model claims success.
 - Two "unreadable data" parse errors and the history load/save errors still print with `std::cerr`.
+
+## 2026-12-21 - olli froze on a cut-off reply (consult_expert wait loop) (uncommitted)
+
+- **What happened (2026-12-18, 09:38):** olli stopped answering for good. The main thread sat at 100% CPU inside `TOOL_DELEGATOR::handle_tool` (backtrace
+  taken with `sudo gdb -p`, saved in `~/olli_incident_2026-12-18/`). The specialist's Gemini reply stopped mid-sentence with no finish signal, so
+  `last_received.complete` stayed false (`gemini_generate()`: `complete = request_ok && got_finish && ...`; Ollama's `ollama_generate()` does the same),
+  and the loop waited for `complete` with no way out. The health file kept updating, so olli looked alive. The Gemini failover did not help: it only runs
+  when nothing at all came back.
+- **Fix, in the three places that wait for a reply:** a finished request (`!is_processing`) whose reply is not complete now ends the wait.
+  `TOOL_DELEGATOR::handle_tool` (tools.cpp) returns the partial text with "[The expert's reply was cut off here and is incomplete.]" and a system-box
+  note. `command_wait_response()` and `command_wait_if_response()` (tools_task_script.cpp) stop the script with a `SCRIPT ERROR` through the existing
+  `stop_script()`; `command_wait_response()` gained a `COMMS& instance_comms` parameter for that (header and one call updated).
+- **Tested** with a fake Ollama server that cuts a reply off mid-sentence, on the old and new code: the old code hangs, the new returns (delegator) or stops after
+  one request (plain and `[IF]` scripts); healthy replies unchanged. Not tried against a real Gemini cut-off or inside a running olli.
+- Ruled out: the unfinished-background-task cleanup in `ai_root.cpp` (only these two callers start background tasks, and both finish them themselves).
+- Still open: Ctrl+C does not stop the `consult_expert` wait loop (the task runner's loop does honour it).
+- Side findings that day, not causes: qwen3:8b about 92% on the GPU (loaded beside olli's ~1 GB speech model), about 11 tokens/s; llama-server has ~3 GB in swap and
+  swap was 97% full; `clamd` uses ~1 GB.

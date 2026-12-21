@@ -76,6 +76,10 @@ if (a is "a strong yes")
   answer are not kept anywhere.
 - `if (a == "text")` - exact match, no model call. Gives only true or false, so a
   `maybe:` line under it is an error.
+- The judge is a small local model reading two short texts, so it is best at plain
+  cases ("No way" is not "a strong yes"). It can be fooled by a text that gives
+  orders to the model, and it tends to call a hedged answer ("I guess so, maybe")
+  a plain no. Use `==` where an exact answer will do.
 - Both sides can be any text: a variable, a string, or pieces joined with `+`.
 - Under the `if` come the branch lines `true:`, `maybe:` and `false:`, in any
   order, each followed by **one** statement: an assignment, a function call,

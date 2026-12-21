@@ -1061,6 +1061,7 @@ static void start_quiet_call(ai_root& instance, SCRIPT_VARIABLES& variables, boo
     quiet.PROPS.backend = instance.PROPS.backend;   // made once, so follow any switch of model
     quiet.PROPS.model = instance.PROPS.model;
     quiet.PROPS.use_thinking = false;
+    quiet.PROPS.repeat_penalty = instance.PROPS.repeat_penalty;   // ask_ai keeps the chat's own; the judge overrides it below
     quiet.PROPS.stream_output = false;
     quiet.PROPS.stream_thinking = false;
 
@@ -1079,6 +1080,10 @@ static void start_quiet_call(ai_root& instance, SCRIPT_VARIABLES& variables, boo
         instructions.consolidation_level = -1;
         quiet.history.push_back(instructions);
         response_format = YES_NO_MAYBE_FORMAT;
+        // The chat's repeat penalty (1.3) pushes the model off a word it has just read, so
+        // "No way" judged against "a strong yes" came back "maybe" instead of "no". A
+        // three-word answer has nothing to repeat, so the judge runs without the penalty.
+        quiet.PROPS.repeat_penalty = 1.0;
     }
     else
     {

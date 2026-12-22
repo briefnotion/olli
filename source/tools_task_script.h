@@ -128,23 +128,33 @@ void command_pause(SCRIPT_STATE& state, COMMS& instance_comms, bool& keyboard_wa
 // handle_tool(), tools_task_runner.cpp, like i and call_stack); a default-constructed
 // time_point means "no time limit". What a timeout does is command_ask_timed_out()
 // below.
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_ask(SCRIPT_STATE& state, COMMS& instance_comms, const std::string& command, bool& keyboard_was_enabled, std::chrono::steady_clock::time_point& ask_deadline);
+#endif
 
 // [WAIT_FOR_RESULT] - just the state transition; no keyboard_was_enabled
 // save/restore needed (unlike command_pause/command_ask above), nothing
 // here waits on a human. See SCRIPT_STATE::WAIT_TOOL_RESULT's own comment
 // for why resolving the wait itself happens outside this file entirely.
 void command_wait_for_result(SCRIPT_STATE& state);
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_print(size_t& i, COMMS& instance_comms, const std::string& command);
+#endif
 
 // [RUN:task name] - just the state transition (and a check that a name was
 // given); the loop in TOOL_TASK_RUNNER::handle_tool() (tools_task_runner.cpp) does the
 // rest. The named task runs on its own, to the end, and when it is done this
 // script goes on with the next line. A task can [RUN] other tasks, or itself;
 // handle_tool() stops the script with an error when that goes too deep.
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_run(SCRIPT_STATE& state, COMMS& instance_comms, const std::string& command);
+#endif
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_file_in(SCRIPT_STATE& state, std::string& current_input, COMMS& instance_comms, const std::string& command, const std::filesystem::path& files_dir, bool& keyboard_was_enabled);
+#endif
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_file_append(size_t& i, ai_root& instance, const std::string& command, const std::filesystem::path& files_dir);
+#endif
 // [KEYBOARD_INPUT:on/off] / [TTS_OUTPUT:on/off] - the general boolean-toggle
 // convention for this scripting language: marker names the subject, value
 // is "on"/"off" (not true/false or 1/0 - reads as plain English). Instant,
@@ -154,14 +164,22 @@ void command_file_append(size_t& i, ai_root& instance, const std::string& comman
 // ...) every tick while it's running, not the main chat's own comms - so
 // this is what actually reaches the real screen/keyboard for the script's
 // duration.
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_keyboard_input(size_t& i, COMMS& instance_comms, const std::string& command);
+#endif
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_tts_output(size_t& i, COMMS& instance_comms, const std::string& command);
+#endif
 // [ECHO_INPUT:on/off] - same shape as the two above. Off hides the
 // "INPUT: <line>" echo (and the dashed line above it) of every line sent to the
 // model, [IF] questions included, so the player sees only the model's reply.
 // See COMMS::ENABLE_ECHO_INPUT (comms.h).
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_echo_input(size_t& i, COMMS& instance_comms, const std::string& command);
+#endif
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_plain(SCRIPT_STATE& state, std::string& current_input, const std::string& command);
+#endif
 
 // [END] - finish the script right here. Works anywhere, including inside an
 // [IF] branch, so an ending doesn't have to be the last thing in its block.
@@ -182,9 +200,15 @@ void command_end(SCRIPT_STATE& state);
 // is a plain local in TOOL_TASK_RUNNER::handle_tool() (tools_task_runner.cpp), threaded
 // through advance_script_state() the same way i and current_input are - a
 // static here would be shared by two scripts running at once.
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_sub(SCRIPT_STATE& state, size_t& i, const TASK_SIMPLE& found_task, const std::vector<size_t>& call_stack, COMMS& instance_comms);
+#endif
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_gosub(SCRIPT_STATE& state, size_t& i, const TASK_SIMPLE& found_task, std::vector<size_t>& call_stack, COMMS& instance_comms, const std::string& command);
+#endif
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_return(SCRIPT_STATE& state, size_t& i, std::vector<size_t>& call_stack, COMMS& instance_comms, const std::string& command);
+#endif
 
 // [IF]<question> ... [ELSE] ... [MAYBE] ... [ENDIF] - a three-way branch on
 // the model's yes/no/maybe answer. The lines after [IF] are the yes branch;
@@ -197,8 +221,12 @@ void command_return(SCRIPT_STATE& state, size_t& i, std::vector<size_t>& call_st
 // [ELSE]/[MAYBE] do when a script reaches them by running the branch above
 // them: that branch is done, so skip the rest of the block. [ENDIF] itself
 // does nothing but move on.
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_if(SCRIPT_STATE& state, size_t& i, std::string& current_input, const TASK_SIMPLE& found_task, COMMS& instance_comms, const std::string& command);
+#endif
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_skip_to_endif(SCRIPT_STATE& state, size_t& i, const TASK_SIMPLE& found_task, COMMS& instance_comms);
+#endif
 
 // An [IF] placed straight after an [ASK] (or after a [FILE_IN] that fell back
 // to asking) judges what the player typed, instead of what the narrator said
@@ -211,7 +239,9 @@ void command_skip_to_endif(SCRIPT_STATE& state, size_t& i, const TASK_SIMPLE& fo
 // a plain line in the chosen branch ("React to what the player just did.")
 // decides where it does. Called by advance_script_state()'s WAIT_ASK case, only
 // when the next line is an [IF]; i is still on the [ASK] line.
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_wait_ask_for_if(SCRIPT_STATE& state, size_t& i, std::string& current_input, const TASK_SIMPLE& found_task, ai_root& instance, COMMS& instance_comms, bool& keyboard_was_enabled);
+#endif
 
 // Called every tick while WAIT_ASK is waiting (advance_script_state()). Does
 // nothing unless the [ASK:...] line has a time limit, no answer has come in,
@@ -219,7 +249,9 @@ void command_wait_ask_for_if(SCRIPT_STATE& state, size_t& i, std::string& curren
 // ends; with one, it is called like [GOSUB:name], and when the sub returns the
 // script carries on after the whole [ASK] block - past a following
 // [IF]...[ENDIF] too, since there is no answer for it to judge.
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_ask_timed_out(SCRIPT_STATE& state, size_t& i, const TASK_SIMPLE& found_task, COMMS& instance_comms, bool& keyboard_was_enabled, std::vector<size_t>& call_stack, std::chrono::steady_clock::time_point& ask_deadline);
+#endif
 
 // One function per SCRIPT_STATE (tools_task_script.cpp) - each takes only
 // the references it actually touches, not a uniform signature, so what a
@@ -227,14 +259,20 @@ void command_ask_timed_out(SCRIPT_STATE& state, size_t& i, const TASK_SIMPLE& fo
 // Free functions, not TOOL_TASK_RUNNER methods, deliberately: none of them
 // can reach chat/comms/tc_id/io_worker/task_manager/OLLI_DIRECTORY even by
 // accident, only exactly what's passed in below.
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_get_command(SCRIPT_STATE& state, size_t& i, std::string& current_input, const TASK_SIMPLE& found_task, ai_root& instance, COMMS& instance_comms, const std::filesystem::path& files_dir, bool& keyboard_was_enabled, std::vector<size_t>& call_stack, std::chrono::steady_clock::time_point& ask_deadline);
+#endif
 void command_wait_enter(SCRIPT_STATE& state, size_t& i, COMMS& instance_comms, bool& keyboard_was_enabled);
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_wait_ask(SCRIPT_STATE& state, std::string& current_input, COMMS& instance_comms, bool& keyboard_was_enabled);
+#endif
 void command_execute_command(SCRIPT_STATE& state, const std::string& current_input, ai_root& instance, COMMS& instance_comms, TOOL_WORKER_CLASS* tool_worker);
 void command_wait_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, COMMS& instance_comms, SCRIPT_VARIABLES& variables);
 // WAIT_IF_RESPONSE - when the answer arrives, show it and set i to the start
 // of the matching branch.
+#if 0 // retired old [MARKER] language (2026-12-22), see tools_task_script.cpp
 void command_wait_if_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, const TASK_SIMPLE& found_task, COMMS& instance_comms);
+#endif
 
 // The LANGUAGE: 2 dispatcher - the counterpart of command_get_command() for the
 // function-style language. Reads the line at i with parse_task_line()

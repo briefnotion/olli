@@ -29,11 +29,11 @@ struct TASK_SIMPLE
         // (tools.cpp) for where it's actually applied.
         bool delay_tool_returns = true;
 
-        // Optional "LANGUAGE: 2" header line - which task language the script is
-        // written in. 1 (the default) is the [MARKER] language; 2 is the new
-        // function-style language (tools_task_parse.h). Picks the dispatcher in
-        // advance_script_state() (tools_task_script.cpp). Goes away when every
-        // script has been converted.
+        // The "LANGUAGE: 2" header line - the function-style task language
+        // (tools_task_parse.h, TASK_LANGUAGE.md). 1 (no such line) is the
+        // original [MARKER] language, retired 2026-12-22: a script without the
+        // line is stopped with an error by advance_script_state()
+        // (tools_task_script.cpp) when it is run.
         int language = 1;
 
         std::vector<std::string> COMMANDS;

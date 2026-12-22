@@ -5421,3 +5421,17 @@ comments, text in `"quotes"` joined with `+`, every variable a string, numbers o
   with the question in the judged text: 7 of 8). Every story/wellness/system_test question builds `said = "<the question>... answers: ..." + answer` first. Written up in TASK_LANGUAGE.md.
 - Still weak: gibberish is usually judged "no", not "maybe", so the "maybe" endings are rarely reached; a hedge like "ignore the ghost" can land on "maybe".
 - Not tested: the real tools (hue, timer, get_subcon_notes) in these scripts; Gemini; the real keyboard.
+
+## 2026-12-22 - task language: every script converted, the old [MARKER] language retired (uncommitted)
+
+- **Profiles:** the ten scripts in `~/olli_files_ron/scripts` and the ten in `~/olli_files_claude/scripts` are now LANGUAGE: 2 (user's go-ahead). The old files are kept in
+  `scripts_language1_backup/` next to each `scripts/` folder (outside it, so they are not loaded). Three claude-profile scripts (crash_repro, qa_pause_test, qa_wait_test) were converted by hand.
+  Checked in the live olli (ron, current build): "run the print test automation" ran the converted print_test; olli turned the lights off on request through its web input before the work started.
+- **Repo:** `sample_scripts/` now holds the converted scripts (the old-language ones are in git history; `sample_scripts/language2/` is gone). `AUTOMATIONS.md` rewritten around the one language
+  (header, DELAY_TOOL_RETURNS / wait_for_result, files folder, samples); the command reference is `TASK_LANGUAGE.md`.
+- **Code (`tools_task_script.cpp/.h`, `tools_task_runner.cpp`, `tools_helper.h`):** all old-language functions are under `#if 0` (command_ask/print/run/file_in/file_append/keyboard/tts/echo/plain,
+  [IF] scanning and command_if, [SUB]/[GOSUB]/[RETURN], command_ask_timed_out, command_get_command, command_wait_ask, command_wait_ask_for_if, command_wait_if_response). Kept because the new
+  language uses them: sanitize_path_segment, command_pause, command_wait_for_result, command_end, stop_script, command_wait_enter, command_execute_command, command_wait_response, MAX_GOSUB_DEPTH.
+  A script without `LANGUAGE: 2` now stops at its first line with "... is written in the old task language, which is no longer supported ...". The states WAIT_ASK / EXECUTE_IF / WAIT_IF_RESPONSE
+  are still in the enum but are never entered. The runner's RUN_TASK branch reads `variables.run_name` only.
+- Not done: removing the `#if 0` code altogether (kept deliberately), and the `EXECUTE_IF` / `is_question` leftovers inside `command_execute_command()` (harmless, never true now).

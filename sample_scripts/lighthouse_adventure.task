@@ -1,65 +1,96 @@
 NAME: lighthouse adventure
 PURPOSE: You are the narrator of a short, spooky text adventure at an abandoned lighthouse during a storm. Speak to the player as "you". Keep every reply to two or three sentences. Never use tools, and never end the story unless you are told to.
 DIRECTORY: lighthouse_adventure
+LANGUAGE: 2
 ---
-# A branching text adventure - three choices deep, seven endings.
-#
-# How it works: a plain line is sent to the narrator (the model), [ASK] takes
-# what the player types and sends that to the narrator too, and [IF] then asks
-# the model a yes/no/maybe question about what the player just did. Only the
-# branch that matches runs. The story carries on INSIDE the branch the player
-# earns; the other branches are endings (there is no way to end a script
-# early, so an ending is simply the last thing in its branch).
-#
-# Every question spells out what yes, no and maybe each mean. That is on
-# purpose, and it was tested: a bare "Did the player ...?" answered yes to nonsense,
-# and "... Answer maybe only if you cannot tell." made the model say maybe to a
-# player who had plainly walked through the door. Naming a few examples for "no"
-# was needed too - without "staying outside, or waiting" it called waiting
-# outside a maybe. Maybe is kept for a message that is off-topic or nonsense,
-# and gets its own odd little ending. A small model still misjudges the odd
-# answer now and then (for example "go back outside" at the stairs), which is
-# why the player is asked a narrow either/or question at each step.
-[PRINT]
-[PRINT]=== THE LIGHTHOUSE ===
-Set the scene in two sentences: you are standing on a rocky shore in a violent storm, facing the heavy door of an abandoned lighthouse. The door is slightly open and a faint light flickers inside.
-[ASK]What do you do?
-[IF]Answer yes if the player went inside the lighthouse. Answer no if the player chose not to go inside, for example by leaving, staying outside, or waiting. Answer maybe only if the player's message was unrelated or made no sense.
-Describe the entrance hall in two sentences: dust, a spiral staircase climbing into the dark, a trapdoor in the floor leading down to a cellar, and an old lantern on a hook by the stairs.
-[ASK]Take the stairs up, or the trapdoor down to the cellar?
-[IF]Answer yes if the player went up the stairs. Answer no if the player went to the cellar or back outside instead. Answer maybe only if the player's message was unrelated or made no sense.
-Describe the top of the tower in two sentences: the great lamp stands cold and dark, a brass lever beside it, and a faint voice, the ghost of the old keeper, whispers "will you light it?"
-[ASK]What do you do?
-[IF]Answer yes if the player lit the lamp. Answer no if the player chose not to light the lamp, for example by refusing, leaving, ignoring the ghost, or doing something else. Answer maybe only if the player's message was unrelated or made no sense.
-Narrate a triumphant ending in three sentences: the great lamp blazes, the ghost of the keeper smiles and fades, and a ship far out at sea steers safely clear of the rocks.
-[PRINT]
-[PRINT]*** ENDING 1 of 7: THE KEEPER'S RELIEF ***
-[ELSE]
-Narrate a sad ending in three sentences: the lamp stays dark, the keeper's ghost sighs and drifts away, and a ship's horn sounds far out on the rocks.
-[PRINT]
-[PRINT]*** ENDING 2 of 7: THE DARK LAMP ***
-[MAYBE]
-Narrate a strange ending in three sentences: the keeper's ghost waits patiently while you hesitate, until the storm outside quietly stops and dawn comes.
-[PRINT]
-[PRINT]*** ENDING 3 of 7: THE LONG WAIT ***
-[ENDIF]
-[ELSE]
-Narrate a dark ending in three sentences: you did not climb the stairs, and whatever you chose instead, the shadows of the hall close around you and the lighthouse keeps its secrets.
-[PRINT]
-[PRINT]*** ENDING 4 of 7: SWALLOWED BY THE DARK ***
-[MAYBE]
-Narrate a comic ending in three sentences: you hesitate so long that the lantern gutters out, and you spend the night sitting in the entrance hall until the storm passes.
-[PRINT]
-[PRINT]*** ENDING 5 of 7: A VERY LONG NIGHT ***
-[ENDIF]
-[ELSE]
-Narrate a quiet ending in three sentences: you turn away from the lighthouse, the storm swallows its light, and by morning there is nothing on the rocks but the sea.
-[PRINT]
-[PRINT]*** ENDING 6 of 7: THE ROAD NOT TAKEN ***
-[MAYBE]
-Narrate a quiet ending in three sentences: the wind shoves you off your feet and rolls you down the beach, and by the time you stand up the lighthouse light has gone out.
-[PRINT]
-[PRINT]*** ENDING 7 of 7: BLOWN AWAY ***
-[ENDIF]
-[PRINT]
-[PRINT]=== THE END ===
+// A branching text adventure - three choices deep, seven endings.
+//
+// How it works: to_ai sends a line to the narrator (the model), ask_user takes what
+// the player types, and `if (said is "...")` then asks the model whether what the
+// player typed matches a description. The judge sees ONLY the player's words and the
+// description, never the story, so every description says what the choice was
+// ("going inside the lighthouse"). Only the branch that matches runs, and each branch
+// is one line: a goto to the part of the story the player earned.
+//
+// The judge is a small model that sees only those two texts, so the text it judges
+// is built to carry its own context: the question the player was asked, then their
+// answer (`said`). Tested on qwen3:8b: judged on the bare answer ("stairs"), the same
+// model answered maybe to plain choices; with the question in front, plain choices
+// are judged right. Nonsense is the weak spot - it is usually called "no", not
+// "maybe", so the "maybe" endings are rarely reached. The lamp question spells out
+// no and maybe in its description, which gave the best result for that one.
+
+echo_input("off")
+to_user("")
+to_user("=== THE LIGHTHOUSE ===")
+to_ai("Set the scene in two sentences: you are standing on a rocky shore in a violent storm, facing the heavy door of an abandoned lighthouse. The door is slightly open and a faint light flickers inside.")
+
+choice = ask_user("What do you do?")
+said = "A player stands at the open door of an abandoned lighthouse and is asked what they do. The player answers: \"" + choice + "\""
+if (said is "the player goes inside the lighthouse")
+    true: goto hall
+    false: goto ending_6
+    maybe: goto ending_7
+
+label hall
+to_ai("Describe the entrance hall in two sentences: dust, a spiral staircase climbing into the dark, a trapdoor in the floor leading down to a cellar, and an old lantern on a hook by the stairs.")
+choice = ask_user("Take the stairs up, or the trapdoor down to the cellar?")
+said = "A player in the entrance hall of a lighthouse is asked: take the stairs up, or the trapdoor down to the cellar? The player answers: \"" + choice + "\""
+if (said is "the player goes up the stairs")
+    true: goto tower
+    false: goto ending_4
+    maybe: goto ending_5
+
+label tower
+to_ai("Describe the top of the tower in two sentences: the great lamp stands cold and dark, a brass lever beside it, and a faint voice, the ghost of the old keeper, whispers \"will you light it?\"")
+choice = ask_user("What do you do?")
+said = "A player at the top of a lighthouse tower, where a ghost asks \"will you light it?\", is asked what they do. The player answers: \"" + choice + "\""
+if (said is "the player lights the lamp. If they refuse, leave, ignore the ghost or do something else, that is a no. If the answer has nothing to do with the question, answer maybe")
+    true: goto ending_1
+    false: goto ending_2
+    maybe: goto ending_3
+
+label ending_1
+to_ai("Narrate a triumphant ending in three sentences: the great lamp blazes, the ghost of the keeper smiles and fades, and a ship far out at sea steers safely clear of the rocks.")
+to_user("")
+to_user("*** ENDING 1 of 7: THE KEEPER'S RELIEF ***")
+goto the_end
+
+label ending_2
+to_ai("Narrate a sad ending in three sentences: the lamp stays dark, the keeper's ghost sighs and drifts away, and a ship's horn sounds far out on the rocks.")
+to_user("")
+to_user("*** ENDING 2 of 7: THE DARK LAMP ***")
+goto the_end
+
+label ending_3
+to_ai("Narrate a strange ending in three sentences: the keeper's ghost waits patiently while you hesitate, until the storm outside quietly stops and dawn comes.")
+to_user("")
+to_user("*** ENDING 3 of 7: THE LONG WAIT ***")
+goto the_end
+
+label ending_4
+to_ai("Narrate a dark ending in three sentences: you did not climb the stairs, and whatever you chose instead, the shadows of the hall close around you and the lighthouse keeps its secrets.")
+to_user("")
+to_user("*** ENDING 4 of 7: SWALLOWED BY THE DARK ***")
+goto the_end
+
+label ending_5
+to_ai("Narrate a comic ending in three sentences: you hesitate so long that the lantern gutters out, and you spend the night sitting in the entrance hall until the storm passes.")
+to_user("")
+to_user("*** ENDING 5 of 7: A VERY LONG NIGHT ***")
+goto the_end
+
+label ending_6
+to_ai("Narrate a quiet ending in three sentences: you turn away from the lighthouse, the storm swallows its light, and by morning there is nothing on the rocks but the sea.")
+to_user("")
+to_user("*** ENDING 6 of 7: THE ROAD NOT TAKEN ***")
+goto the_end
+
+label ending_7
+to_ai("Narrate a quiet ending in three sentences: the wind shoves you off your feet and rolls you down the beach, and by the time you stand up the lighthouse light has gone out.")
+to_user("")
+to_user("*** ENDING 7 of 7: BLOWN AWAY ***")
+
+label the_end
+to_user("")
+to_user("=== THE END ===")

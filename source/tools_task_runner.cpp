@@ -383,11 +383,9 @@ void TOOL_TASK_RUNNER::handle_tool(IO_WORKER_CLASS& io_worker, ai_root& chat, st
             }
             else if (state == SCRIPT_STATE::RUN_TASK)
             {
-                // [RUN:name] - "[RUN:" is 5 chars; the trailing "]" is 1 more.
-                // [RUN:name] in the old language; run("name") in LANGUAGE: 2 leaves
-                // the name in the variables (command_get_line()).
+                // run("name") left the name in the variables (command_get_line()).
                 const std::string& run_line = found_task.COMMANDS[i];
-                std::string run_name = (found_task.language == 2) ? variables.run_name : run_line.substr(5, run_line.size() - 5 - 1);
+                std::string run_name = variables.run_name;
 
                 bool run_known = std::any_of(
                     task_manager.TASK_LIST.begin(),

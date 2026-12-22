@@ -46,6 +46,9 @@ void command_wait_for_result(SCRIPT_STATE& state)
 
 static void stop_script(SCRIPT_STATE& state, COMMS& instance_comms, const std::string& message);
 
+#if 0
+// RETIRED 2026-12-22: the original [MARKER] task language. Scripts now need a "LANGUAGE: 2" header line
+// (TASK_LANGUAGE.md). Kept here, switched off, in case a piece is wanted again.
 // Splits an [ASK] line: "[ASK]text", "[ASK:30]text" or "[ASK:30,name]text".
 // seconds is 0 when there is no time limit, sub_name is empty when no sub was
 // named, text_start is where the request text begins. False for a header that
@@ -205,12 +208,16 @@ void command_plain(SCRIPT_STATE& state, std::string& current_input, const std::s
     current_input = command;
     state = SCRIPT_STATE::EXECUTE_COMMAND;
 }
+#endif // retired old language
 
 void command_end(SCRIPT_STATE& state)
 {
     state = SCRIPT_STATE::DONE;
 }
 
+#if 0
+// RETIRED 2026-12-22: the original [MARKER] task language. Scripts now need a "LANGUAGE: 2" header line
+// (TASK_LANGUAGE.md). Kept here, switched off, in case a piece is wanted again.
 // ---- [IF] / [ELSE] / [MAYBE] / [ENDIF] ----
 //
 // The scans below only ever look forward, and only at the markers belonging
@@ -277,6 +284,7 @@ static size_t find_branch_start(const std::vector<std::string>& commands, size_t
     }
     return commands.size();
 }
+#endif // retired old language
 
 // A script with a broken block can't be run sensibly, so say so and stop.
 static void stop_script(SCRIPT_STATE& state, COMMS& instance_comms, const std::string& message)
@@ -285,6 +293,9 @@ static void stop_script(SCRIPT_STATE& state, COMMS& instance_comms, const std::s
     state = SCRIPT_STATE::DONE;
 }
 
+#if 0
+// RETIRED 2026-12-22: the original [MARKER] task language. Scripts now need a "LANGUAGE: 2" header line
+// (TASK_LANGUAGE.md). Kept here, switched off, in case a piece is wanted again.
 void command_if(SCRIPT_STATE& state, size_t& i, std::string& current_input, const TASK_SIMPLE& found_task, COMMS& instance_comms, const std::string& command)
 {
     if (find_endif(found_task.COMMANDS, i + 1) >= found_task.COMMANDS.size())
@@ -306,6 +317,7 @@ void command_skip_to_endif(SCRIPT_STATE& state, size_t& i, const TASK_SIMPLE& fo
         stop_script(state, instance_comms, "[ELSE]/[MAYBE] has no [ENDIF]");
     }
 }
+#endif // retired old language
 
 // ---- [SUB] / [ENDSUB] / [GOSUB] / [RETURN] ----
 
@@ -313,6 +325,9 @@ void command_skip_to_endif(SCRIPT_STATE& state, size_t& i, const TASK_SIMPLE& fo
 // question again) would otherwise never stop if every answer was a "maybe".
 static const size_t MAX_GOSUB_DEPTH = 16;
 
+#if 0
+// RETIRED 2026-12-22: the original [MARKER] task language. Scripts now need a "LANGUAGE: 2" header line
+// (TASK_LANGUAGE.md). Kept here, switched off, in case a piece is wanted again.
 // Index of the "[SUB:name]" line, or commands.size() if there isn't one.
 static size_t find_sub(const std::vector<std::string>& commands, const std::string& name)
 {
@@ -655,6 +670,7 @@ void command_get_command(SCRIPT_STATE& state, size_t& i, std::string& current_in
         command_plain(state, current_input, command);
     }
 }
+#endif // retired old language
 
 void command_wait_enter(SCRIPT_STATE& state, size_t& i, COMMS& instance_comms, bool& keyboard_was_enabled)
 {
@@ -667,6 +683,9 @@ void command_wait_enter(SCRIPT_STATE& state, size_t& i, COMMS& instance_comms, b
     }
 }
 
+#if 0
+// RETIRED 2026-12-22: the original [MARKER] task language. Scripts now need a "LANGUAGE: 2" header line
+// (TASK_LANGUAGE.md). Kept here, switched off, in case a piece is wanted again.
 void command_wait_ask(SCRIPT_STATE& state, std::string& current_input, COMMS& instance_comms, bool& keyboard_was_enabled)
 {
     if (instance_comms.ENTER_PRESSED)
@@ -677,6 +696,7 @@ void command_wait_ask(SCRIPT_STATE& state, std::string& current_input, COMMS& in
         state = SCRIPT_STATE::EXECUTE_COMMAND;
     }
 }
+#endif // retired old language
 
 void command_execute_command(SCRIPT_STATE& state, const std::string& current_input, ai_root& instance, COMMS& instance_comms, TOOL_WORKER_CLASS* tool_worker)
 {
@@ -722,6 +742,9 @@ void command_execute_command(SCRIPT_STATE& state, const std::string& current_inp
     state = is_question ? SCRIPT_STATE::WAIT_IF_RESPONSE : SCRIPT_STATE::WAIT_RESPONSE;
 }
 
+#if 0
+// RETIRED 2026-12-22: the original [MARKER] task language. Scripts now need a "LANGUAGE: 2" header line
+// (TASK_LANGUAGE.md). Kept here, switched off, in case a piece is wanted again.
 void command_wait_ask_for_if(SCRIPT_STATE& state, size_t& i, std::string& current_input, const TASK_SIMPLE& found_task, ai_root& instance, COMMS& instance_comms, bool& keyboard_was_enabled)
 {
     if (!instance_comms.ENTER_PRESSED)
@@ -766,6 +789,7 @@ void command_wait_ask_for_if(SCRIPT_STATE& state, size_t& i, std::string& curren
     // instead, so it is logged here too (debug_full_history.txt).
     DEBUG_LOG_CLASS::instance().log_message(instance.debug_label, "user", answer);
 }
+#endif // retired old language
 
 void command_wait_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, COMMS& instance_comms, SCRIPT_VARIABLES& variables)
 {
@@ -802,6 +826,9 @@ void command_wait_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, CO
     }
 }
 
+#if 0
+// RETIRED 2026-12-22: the original [MARKER] task language. Scripts now need a "LANGUAGE: 2" header line
+// (TASK_LANGUAGE.md). Kept here, switched off, in case a piece is wanted again.
 void command_wait_if_response(SCRIPT_STATE& state, size_t& i, ai_root& instance, const TASK_SIMPLE& found_task, COMMS& instance_comms)
 {
     if (!instance.is_processing && instance.chat_thread.joinable())
@@ -860,6 +887,7 @@ void command_wait_if_response(SCRIPT_STATE& state, size_t& i, ai_root& instance,
     }
     state = SCRIPT_STATE::GET_COMMAND;
 }
+#endif // retired old language
 
 // ---- LANGUAGE: 2 (the function-style language, tools_task_parse.h) ----
 
@@ -1549,7 +1577,9 @@ void advance_script_state(SCRIPT_STATE& state, size_t& i, std::string& current_i
             }
             else
             {
-                command_get_command(state, i, current_input, found_task, instance, instance_comms, files_dir, keyboard_was_enabled, call_stack, ask_deadline);
+                // The original [MARKER] language is retired (2026-12-22); its code is under #if 0 above.
+                stop_script(state, instance_comms, "'" + found_task.TASK_NAME + "' is written in the old task language, which is no longer supported. "
+                    "Convert it to the new one (see TASK_LANGUAGE.md) and give it a \"LANGUAGE: 2\" header line.");
             }
             break;
 
@@ -1557,33 +1587,14 @@ void advance_script_state(SCRIPT_STATE& state, size_t& i, std::string& current_i
             command_wait_enter(state, i, instance_comms, keyboard_was_enabled);
             break;
 
+        // States of the retired old language - never entered by a LANGUAGE: 2 script.
         case SCRIPT_STATE::WAIT_ASK:
-            // An [ASK:seconds...] may give up instead of waiting.
-            command_ask_timed_out(state, i, found_task, instance_comms, keyboard_was_enabled, call_stack, ask_deadline);
-            if (state != SCRIPT_STATE::WAIT_ASK)
-            {
-                break;
-            }
-
-            // An [IF] right after the [ASK] judges what the player typed.
-            if (i + 1 < found_task.COMMANDS.size() && starts_with(found_task.COMMANDS[i + 1], "[IF]"))
-            {
-                command_wait_ask_for_if(state, i, current_input, found_task, instance, instance_comms, keyboard_was_enabled);
-            }
-            else
-            {
-                command_wait_ask(state, current_input, instance_comms, keyboard_was_enabled);
-            }
-
-            // Answered: the time limit, if there was one, is no longer needed.
-            if (state != SCRIPT_STATE::WAIT_ASK)
-            {
-                ask_deadline = std::chrono::steady_clock::time_point();
-            }
+        case SCRIPT_STATE::EXECUTE_IF:
+        case SCRIPT_STATE::WAIT_IF_RESPONSE:
+            stop_script(state, instance_comms, "internal error: a state of the retired task language was reached");
             break;
 
         case SCRIPT_STATE::EXECUTE_COMMAND:
-        case SCRIPT_STATE::EXECUTE_IF:
             command_execute_command(state, current_input, instance, instance_comms, tool_worker);
             break;
 
@@ -1597,10 +1608,6 @@ void advance_script_state(SCRIPT_STATE& state, size_t& i, std::string& current_i
 
         case SCRIPT_STATE::WAIT_QUIET_RESPONSE:
             command_wait_quiet(state, i, current_input, found_task, instance, instance_comms, keyboard_was_enabled, variables, ask_deadline, files_dir, call_stack);
-            break;
-
-        case SCRIPT_STATE::WAIT_IF_RESPONSE:
-            command_wait_if_response(state, i, instance, found_task, instance_comms);
             break;
 
         // No-op here on purpose - see SCRIPT_STATE::WAIT_TOOL_RESULT's own

@@ -1,11 +1,11 @@
 # The task language, version 2
 
-A `.task` file whose header has `LANGUAGE: 2` is written in this language. The
-original `[MARKER]` language ([AUTOMATIONS.md](AUTOMATIONS.md)) still works for
-every script without that line. Both run in the same task runner
-(`source/tools_task_runner.cpp`) and the same state machine
-(`source/tools_task_script.cpp`); only the way a line is read is new
-(`source/tools_task_parse.cpp`).
+A `.task` file whose header has `LANGUAGE: 2` is written in this language. (It is
+the only language: the original `[MARKER]` one was retired on 2026-12-22, and a
+script without the line is stopped with an error when it runs. Where scripts are
+kept, their header and files folder are in [AUTOMATIONS.md](AUTOMATIONS.md).) It
+runs in the task runner (`source/tools_task_runner.cpp`) and its state machine
+(`source/tools_task_script.cpp`); a line is read by `source/tools_task_parse.cpp`.
 
 The point of the new language: what a script knows is held in **variables**, not
 in the model's memory, and every call to the model is a named command.
@@ -144,7 +144,7 @@ or use `ask_ai`. `[PRINT]` is `to_user`. A plain line is `to_ai`.
 
 ## Converting a script
 
-All the sample scripts are converted and in `sample_scripts/language2/` (`print_test`,
+All the sample scripts are converted and in `sample_scripts/` (`print_test`,
 `fitter_status`, `leaving_home`, `welcome_home`, `branch_test`, `resume_process`,
 `lighthouse_adventure`, `haunted_lighthouse`, `wellness_check`, `system_test`). The
 old `[IF]` judged "what the model just said" from the history; in this language the

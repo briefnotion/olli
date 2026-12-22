@@ -5409,3 +5409,15 @@ comments, text in `"quotes"` joined with `+`, every variable a string, numbers o
   the model doesn't; a stricter prompt I tried made the other cases worse. And "I guess so, maybe" against "a strong yes" is judged "no", not "maybe". Judge short texts, not long ones;
   a script that judges what a stranger typed should not rely on `is` for anything that matters.
 - `ask_ai` with the real model: given a two-line history about a picnic, it answered in one sentence and left nothing in the history.
+
+## 2026-12-22 - task language: the four story scripts converted and run on the real model (uncommitted)
+
+- `sample_scripts/language2/` now has lighthouse_adventure (labels + goto, 7 endings), haunted_lighthouse (subs, retry on maybe), wellness_check (timed ask_user, ask_ai to read the tool's count) and
+  system_test. The old `[IF]` judged the model's last answer from the history; the new text to judge is written out, or kept with `x = to_ai(...)`.
+- Run on qwen3:8b (scratch harness, olli down, tools not available there so tool lines were replaced by history notes for wellness_check): every ending of the lighthouse reached from the
+  expected input, haunted version too; wellness flows: no notes -> silent end, yes+sure -> update, "no, busy" -> stop, silence then yes -> second ask, "not now" -> no update; system_test ran
+  end to end (59 s) and its 2+2 check passed.
+- **Found: the judge needs the question in front of the answer.** Judged on the bare answer, plain choices came back "maybe" ("I walk inside" vs "going inside the lighthouse": 2 of 8 right;
+  with the question in the judged text: 7 of 8). Every story/wellness/system_test question builds `said = "<the question>... answers: ..." + answer` first. Written up in TASK_LANGUAGE.md.
+- Still weak: gibberish is usually judged "no", not "maybe", so the "maybe" endings are rarely reached; a hedge like "ignore the ghost" can land on "maybe".
+- Not tested: the real tools (hue, timer, get_subcon_notes) in these scripts; Gemini; the real keyboard.

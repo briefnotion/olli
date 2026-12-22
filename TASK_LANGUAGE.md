@@ -76,6 +76,18 @@ if (a is "a strong yes")
   answer are not kept anywhere.
 - `if (a == "text")` - exact match, no model call. Gives only true or false, so a
   `maybe:` line under it is an error.
+- **Put the question in front of the answer.** The judge never sees the question
+  the answer belongs to, so a bare answer is hard to judge: on qwen3:8b "stairs"
+  against "going up the stairs" came back maybe, "no, I am busy" against "saying
+  they are here" came back maybe, and a reply of just "4" was not recognised as the
+  answer to 2 + 2. Build the judged text first, then judge it:
+
+  ```
+  said = "A person is asked: are you there? They answer: \"" + answer + "\""
+  if (said is "the person says they are here")
+  ```
+
+  With the question in, plain choices were judged right nearly every time.
 - The judge is a small local model reading two short texts, so it is best at plain
   cases ("No way" is not "a strong yes"). It can be fooled by a text that gives
   orders to the model, and it tends to call a hedged answer ("I guess so, maybe")
@@ -132,10 +144,11 @@ or use `ask_ai`. `[PRINT]` is `to_user`. A plain line is `to_ai`.
 
 ## Converting a script
 
-The sample scripts that were converted are in `sample_scripts/language2/`
-(`print_test`, `fitter_status`, `leaving_home`, `welcome_home`, `branch_test`,
-`resume_process`). The longer story and check-in scripts (`haunted_lighthouse`,
-`lighthouse_adventure`, `system_test`, `wellness_check`) have not been converted:
-their `[IF]` lines judged the story as the narrator had told it, and each needs
-rewording so the judged text carries its own meaning. That needs a real model to
-try.
+All the sample scripts are converted and in `sample_scripts/language2/` (`print_test`,
+`fitter_status`, `leaving_home`, `welcome_home`, `branch_test`, `resume_process`,
+`lighthouse_adventure`, `haunted_lighthouse`, `wellness_check`, `system_test`). The
+old `[IF]` judged "what the model just said" from the history; in this language the
+text to judge is written out (`x = to_ai(...)`, or `x = ask_ai("...")` to ask about
+the history without adding to it), and the question goes in front of it, as above.
+Branches hold one statement, so a branch that needs more lines calls a sub or goes to
+a label.

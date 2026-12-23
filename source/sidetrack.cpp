@@ -330,10 +330,12 @@ void SIDETRACK_CLASS::run_second_guess(IO_WORKER_CLASS& io_worker, ai_root& main
         // of the whole conversation.
         {
             std::lock_guard<std::mutex> lock(history_mutex);
-            // Same stopping point as before (just after the newest user
-            // message), but a director's note labeled "user" doesn't count.
+            // From the newest real user message, that message included: a director's
+            // note labeled "user" doesn't count. (Until 2026-12-23 this started one
+            // past it, so the review saw the tool calls and the reply but never the
+            // request they answered - it could not tell whether they were warranted.)
             size_t last_user = last_real_user_message(main_instance.history);
-            size_t start = (last_user == std::string::npos) ? 0 : last_user + 1;
+            size_t start = (last_user == std::string::npos) ? 0 : last_user;
             for (size_t i = start; i < main_instance.history.size(); ++i) {
                 SIDETRACK_CHAT_INSTANCE->history.push_back(main_instance.history[i]);
             }

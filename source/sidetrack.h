@@ -130,6 +130,28 @@ class SIDETRACK_CLASS
         bool subcon_note_tool_state_known = false; // so the first state seen (offered or not) is logged, then every change
         bool subcon_note_tool_was_offered = false;
 
+        // Memory inserts - history slots -4 (possible goal) and -5 (how the user seems), see run_memory_inserts(), which lists
+        // the stages. One routine with a list of sub-jobs (memory_inserts::jobs()) run one after another, each its own model
+        // call in MEMORY_CHAT (created the first time it is needed, no tools, never streams, never saved). Own private COMMS.
+        // MEMORY_PREVIOUS_COUNT counts only the real conversation (protected slots excluded), so its own inserts - and the
+        // other slot routines' - are never mistaken for activity. It does not repeat: the conversation only changes
+        // through activity.
+        int memory_stage = 0;
+        size_t memory_job = 0;
+        std::unique_ptr<ai_root> MEMORY_CHAT;
+        COMMS memory_comms;
+        size_t MEMORY_PREVIOUS_COUNT = 0;
+        double IDLE_WAIT_TIME_FOR_MEMORY = 1.0 * 60.0 * 1000.0; // ms
+        TIMED_IS_READY_SIMPLE IDLE_WAIT_TIMER_FOR_MEMORY;
+
+        // The recap (slot -6) is written by run_clear_context() just before it erases the conversation. Its model call has
+        // its own chat so it can never collide with MEMORY_CHAT's. recap_state: 0 none, 1 call in flight, 2 aborting (activity
+        // arrived, wait for the call to end). recap_has_answer: stage 3 finished a call whose answer stage 4 should read.
+        std::unique_ptr<ai_root> RECAP_CHAT;
+        COMMS recap_comms;
+        int recap_state = 0;
+        bool recap_has_answer = false;
+
         // Runs every PERSISTENT_CHECK_INTERVAL regardless of activity -
         // see persistent_time_checks()'s own comment.
         double PERSISTENT_CHECK_INTERVAL = 10.0 * 60.0 * 1000.0; // ms (10 minutes)
@@ -142,6 +164,7 @@ class SIDETRACK_CLASS
         void run_clear_context(ai_root& main_instance);
         void run_about_user(ai_root& main_instance);
         void run_subcon_note(ai_root& main_instance, TOOL_WORKER_CLASS* tool_worker);
+        void run_memory_inserts(ai_root& main_instance);
 
     public:
         // main_instance: sidetrack's own instance is made from it with

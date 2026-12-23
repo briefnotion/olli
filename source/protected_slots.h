@@ -2,8 +2,9 @@
 #define PROTECTED_SLOTS_H
 
 // Where a "protected slot" (ai_root::set_protected_slot()) lives in history. A slot's negative consolidation level is
-// its ID - -1 the persona, -2 "about the user", -3 subcon's quick note - NOT a fixed position. The slots sit together
-// at the very top of history in order -1, -2, -3 (closest to 0 first), but any of them may be missing: with no -2 yet,
+// its ID - -1 the persona, -2 "about the user", -3 subcon's quick note, -4 possible goal, -5 how the user seems, -6 recap
+// (memory_inserts.h) - NOT a fixed position. The slots sit together at the very top of history in order -1, -2, -3 ...
+// (closest to 0 first), but any of them may be missing: with no -2 yet,
 // a -3 simply follows the -1, and a -2 added later goes in front of it. Pure functions on the list of levels (one int
 // per history entry) so the rules can be tested on their own - see source/tests/protected_slots_test.cpp.
 

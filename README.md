@@ -392,7 +392,8 @@ source/
 │                               audio_control.{h,cpp}/tts.{hpp,cpp}/voca.{hpp,cpp} are gone
 │                               (2026-08-28) - folded in here entirely.
 ├── protected_slots.h           Where the protected history slots (-1 persona, -2 about the user, -3 subcon
-│                               note) go: levels are IDs, in order, any may be missing.
+│                               note, -4 goal, -5 status, -6 recap) go: levels are IDs, in order, any may be missing.
+├── memory_inserts.h            The prompts and pure logic for slots -4/-5/-6 (tested on its own).
 ├── subcon_note.h              Pure parsing of subcon's peek answer + the -3 nudge text (tested on its own).
 ├── health.{h,cpp}              HEALTH_CLASS: a quiet background thread that writes olli's own status
 │                               (crashes on record, memory, threads, disk, what needs attention) to
@@ -439,8 +440,9 @@ Three housekeeping routines run off the main thread (`sidetrack.cpp`):
    window (see [Display](#display)) instead of the transcript, so it doesn't
    show up as clutter.
 3. **Idle auto-clear** — after 30 minutes with no user activity, the
-   conversation history is wiped back down to just the protected,
-   `-1`-tagged persona message. Skipped if there's any activity in flight
+   conversation history is wiped back down to just the protected messages
+   (the persona and the slots; the goal and status slots are removed, and a
+   one-paragraph recap is saved first). Skipped if there's any activity in flight
    when the timer fires. A stale or "poisoned" context can't outlive 30
    minutes of silence.
 
@@ -450,8 +452,8 @@ Chat history is one ordered list. Entry 0 is the persona (consolidation level
 `-1`); any message with a negative level is protected: never consolidated and
 kept through the idle context clear. Each negative level is a reserved slot
 with its own ID: `-1` is the persona, `-2` what Olli knows about you, `-3`
-subcon's quick note (below). The level is an ID, not a position: the slots sit
-together at the top of the history in the order -1, -2, -3, but any of them may
+subcon's quick note, `-4` to `-6` the memory inserts (both below). The level is an ID, not a position: the slots sit
+together at the top of the history in the order -1, -2, -3 ..., but any of them may
 be missing (with no `-2` yet, a `-3` simply follows the `-1`, and a `-2` added
 later goes in front of it), and one can be removed on its own
 (`ai_root::set_protected_slot()` / `clear_protected_slot()`, rules in
@@ -494,6 +496,32 @@ activity (second-guess does not re-review, the about-the-user wait does not
 restart). Nothing is spoken when the slot changes; it only rides along with the
 next request. Ollama re-reads the conversation after a change at the top of the
 prompt, so the first reply after a change can be slower (Gemini is unaffected).
+
+### Memory inserts (history slots -4, -5, -6)
+
+Three short notes that help Olli keep hold of a conversation, all guesses made by a
+separate no-tools chat call, all riding along with the next request (nothing is spoken):
+
+- `-4` **possible goal** - "Possible current goal (a guess - it may be wrong): The user seems to be
+  working on...". Only if the conversation clearly shows one goal; finished one-off
+  requests (lights, the time, the weather) don't count.
+- `-5` **how the user seems** - "How the user seems right now (a guess): ...". Judged from the user's
+  own words only, never from what Olli did.
+- `-6` **recap** - "Last time you and the user talked about: ...". Written just before the idle
+  clear erases the conversation; it leaves out routine device actions, so a month of
+  "lights on, lights off" never gets in. It replaces the previous recap.
+
+How: `run_memory_inserts()` (`sidetrack.cpp`) handles `-4` and `-5` as one routine with a list of
+sub-jobs run back to back after one minute of quiet (the prompts and the pure logic are in
+`memory_inserts.h`). Each is one call answering `{"useful", "text"}`: a useful answer replaces its
+slot, "not useful" removes the old one, an unusable answer or too little conversation changes
+nothing. It does not repeat while nothing changes. Activity during a call throws the answer away
+and starts over. The recap is made by `run_clear_context()`: if the call fails, says nothing is
+worth keeping, or there was too little conversation, the old recap stays - and the conversation
+is erased anyway, along with `-4` and `-5` (the size-check wipe removes those two as well). The
+conversation text the model sees is only the user's and Olli's words (newest 30 lines, about 6,000
+characters); tool calls, tool results and director's notes are left out. Slot changes are not counted as
+activity.
 
 ### The background "subconscious" (subcon)
 

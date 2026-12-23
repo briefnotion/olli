@@ -4,6 +4,7 @@
 #include "sidetrack.h"
 #include "health.h"
 #include "subcon_note.h"
+#include "memory_inserts.h"
 #include "tool_worker.h" // TOOL_WORKER_CLASS::get_pending_result()
 #include <algorithm>
 #include <fstream>
@@ -168,6 +169,33 @@ static bool poll_second_guess_call(IO_WORKER_CLASS& io_worker, ai_root& instance
     return !instance.is_processing &&
            instance.last_received.tool_calls.empty() &&
            instance.outstanding_tool_call_ids.empty();
+}
+
+// Makes (the first time) and sets up one of sidetrack's private chats for a single JSON-answer call with no tools - the
+// memory inserts' and the recap's. It never streams or saves, and follows whatever backend and model the main chat has
+// now (it is made once, so a model switch has to be copied here each time). Its history is emptied and given just the
+// instructions, as a protected system message. The caller sets the user turn and starts the call.
+static void prepare_json_chat(std::unique_ptr<ai_root>& chat, ai_root& main_instance, const std::string& label, const std::string& instructions)
+{
+    if (!chat)
+    {
+        chat = main_instance.make_sibling();
+        std::vector<std::unique_ptr<TOOL_BASE>> no_tools;
+        chat->open(no_tools, main_instance.PROPS);
+    }
+    chat->debug_label = label;
+    chat->PROPS.backend = main_instance.PROPS.backend;
+    chat->PROPS.model = main_instance.PROPS.model;
+    chat->PROPS.use_thinking = false;
+    chat->PROPS.stream_output = false;
+    chat->PROPS.stream_thinking = false;
+
+    chat->clear_history();
+    Message system_message;
+    system_message.role = "system";
+    system_message.content = instructions;
+    system_message.consolidation_level = -1;
+    chat->history.push_back(system_message);
 }
 
 void SIDETRACK_CLASS::run_second_guess(IO_WORKER_CLASS& io_worker, ai_root& main_instance, COMMS& comms, std::vector<std::unique_ptr<TOOL_BASE>>& tools_list, TOOL_WORKER_CLASS* tool_worker, CLASS_SYSTEM* system)
@@ -556,8 +584,12 @@ void SIDETRACK_CLASS::persistent_time_checks(ai_root& main_instance)
         if (too_big)
         {
             // Same wipe as run_clear_context() - keep only protected
-            // (consolidation_level < 0) messages.
+            // (consolidation_level < 0) messages. The goal and status slots
+            // describe the conversation that was just erased, so they go too
+            // (no recap here: this is the safety net, not a normal end).
             main_instance.clear_history_keep_protected();
+            main_instance.clear_protected_slot(memory_inserts::SLOT_GOAL);
+            main_instance.clear_protected_slot(memory_inserts::SLOT_STATUS);
             main_instance.save_history();
         }
     }
@@ -808,8 +840,30 @@ void SIDETRACK_CLASS::force_consolidation(ai_root& main_instance)
     run_consolidation(main_instance);
 }
 
+// After IDLE_WAIT_TIME_FOR_CONTEXT_CLEAR of quiet the conversation is erased, and the goal and status slots (-4, -5)
+// that described it go with it. Just before that, one model call writes a short recap of the conversation into slot -6, so
+// the next conversation starts with "last time you talked about...". The recap replaces the previous one; if there was
+// too little to recap, or the answer is unusable or says nothing is worth keeping, the old recap stays.
+//   0 arm the idle timer   1 wait for it
+//   2 enough conversation to recap? start the call (too little: go straight to 4)
+//   3 wait for the call    4 erase, remove -4 and -5, install -6    100 done
+// Activity (check() puts the stage back to 0) while the call is running stops it: its answer would be stale.
 void SIDETRACK_CLASS::run_clear_context(ai_root& main_instance)
 {
+    if (recap_state == 1 && context_clear_stage != 3)
+    {
+        RECAP_CHAT->stop();
+        recap_state = 2;
+        recap_has_answer = false;
+        DEBUG_LOG_CLASS::instance().log_event("sidetrack-recap", "activity during generation - discarding");
+    }
+    if (recap_state == 2)
+    {
+        if (RECAP_CHAT->is_processing) return; // still ending - next tick
+        if (RECAP_CHAT->chat_thread.joinable()) RECAP_CHAT->chat_thread.join();
+        recap_state = 0;
+    }
+
     if (context_clear_stage == 0)
     {
         IDLE_WAIT_TIMER_FOR_CONTEXT_CLEAR.set(IDLE_WAIT_TIME_FOR_CONTEXT_CLEAR);
@@ -824,12 +878,66 @@ void SIDETRACK_CLASS::run_clear_context(ai_root& main_instance)
     }
     else if (context_clear_stage == 2)
     {
+        recap_has_answer = false;
+        const memory_inserts::JOB& job = memory_inserts::recap_job();
+        memory_inserts::CONVERSATION conversation;
+        {
+            std::lock_guard<std::mutex> lock(history_mutex);
+            conversation = memory_inserts::build_conversation(main_instance.history, job.user_only, 40, 8000);
+        }
+        if (!memory_inserts::enough(conversation, job.user_only))
+        {
+            context_clear_stage = 4; // nothing worth a recap - just erase
+        }
+        else
+        {
+            prepare_json_chat(RECAP_CHAT, main_instance, "sidetrack-recap", job.instructions);
+            recap_comms.INPUT_FROM_USER.set(memory_inserts::question(conversation));
+            start_second_guess_call(*RECAP_CHAT, recap_comms, nullptr, memory_inserts::result_format());
+            recap_state = 1;
+            context_clear_stage = 3;
+        }
+    }
+    else if (context_clear_stage == 3)
+    {
+        if (RECAP_CHAT->is_processing) return; // still working - next tick
+        if (RECAP_CHAT->chat_thread.joinable()) RECAP_CHAT->chat_thread.join();
+        recap_state = 0;
+        recap_has_answer = RECAP_CHAT->last_received.complete;
+        context_clear_stage = 4;
+    }
+    else if (context_clear_stage == 4)
+    {
+        memory_inserts::RESULT recap;
+        if (recap_has_answer)
+        {
+            recap = memory_inserts::parse_result(trim(RECAP_CHAT->last_received.response), memory_inserts::MAX_RECAP_CHARS);
+        }
+        recap_has_answer = false;
+
         // Wipe everything except protected (consolidation_level < 0)
         // messages - e.g. the persona/opening prompt. clear_history_keep_
         // protected() locks history_mutex itself: main_instance.history is
         // the same vector chat_thread's own send() (ai_root.cpp) pushes into
         // under that same mutex while a response is still streaming.
         main_instance.clear_history_keep_protected();
+
+        // The goal and status describe the conversation that was just erased.
+        main_instance.clear_protected_slot(memory_inserts::SLOT_GOAL);
+        main_instance.clear_protected_slot(memory_inserts::SLOT_STATUS);
+
+        if (recap.useful)
+        {
+            Message note;
+            note.role = "system";
+            note.content = memory_inserts::recap_job().prefix + recap.text;
+            main_instance.set_protected_slot(memory_inserts::SLOT_RECAP, note);
+            DEBUG_LOG_CLASS::instance().log_event("sidetrack-recap", "installed slot -6: " + recap.text);
+        }
+        else
+        {
+            DEBUG_LOG_CLASS::instance().log_event("sidetrack-recap", "no recap this time - keeping the old one, if any");
+        }
         main_instance.save_history();
 
         context_clear_stage = 100;
@@ -1162,6 +1270,127 @@ void SIDETRACK_CLASS::run_subcon_note(ai_root& main_instance, TOOL_WORKER_CLASS*
 
 
 
+// Memory inserts: history slots -4 ("possible goal") and -5 ("how the user seems"), refreshed from the conversation after it
+// has been quiet for IDLE_WAIT_TIME_FOR_MEMORY. One routine with a list of sub-jobs (memory_inserts::jobs(), prompts in
+// memory_inserts.h) done one after another, back to back: each is one model call that answers {"useful", "text"}. A useful
+// answer replaces its slot; "not useful" removes the old slot (the conversation no longer shows a goal); an unusable answer
+// or an interrupted call changes nothing. Too little conversation to judge skips the job and leaves its slot alone. Nothing
+// is sent or spoken - only history changes, so the next real request carries the slots. Consolidation and the context clear
+// both skip negative levels; the context clear removes -4 and -5 itself (run_clear_context()).
+//
+// Activity is a change in the number of REAL messages (memory_inserts::count_real(): protected slots excluded), so this
+// routine's own inserts and the other slot routines' never restart it. Unlike the -2 and -3 routines it does not repeat:
+// the conversation only changes through activity. After it changes a slot it moves the other routines' history-size
+// baselines, same as they do, so second-guess does not re-review the last reply and the -2/-3 routines do not restart.
+//   0 arm the idle timer   1 wait for it (and for no reply in progress)
+//   2 start the call for the current sub-job (too little conversation: next sub-job)
+//   3 wait for the call    4 apply the answer, then back to 2 for the next sub-job    100 all done, until activity
+//   5 aborted by activity: wait for the call to end, then back to 0
+void SIDETRACK_CLASS::run_memory_inserts(ai_root& main_instance)
+{
+    size_t real_count = 0;
+    {
+        std::lock_guard<std::mutex> lock(history_mutex);
+        real_count = memory_inserts::count_real(main_instance.history);
+    }
+    if (real_count != MEMORY_PREVIOUS_COUNT)
+    {
+        MEMORY_PREVIOUS_COUNT = real_count;
+        memory_job = 0;
+        if (memory_stage == 3)
+        {
+            MEMORY_CHAT->stop();
+            memory_stage = 5;
+            DEBUG_LOG_CLASS::instance().log_event("sidetrack-memory", "activity during generation - discarding");
+        }
+        else if (memory_stage != 5)
+        {
+            memory_stage = 0;
+        }
+    }
+
+    const std::vector<memory_inserts::JOB>& jobs = memory_inserts::jobs();
+
+    if (memory_stage == 0)
+    {
+        IDLE_WAIT_TIMER_FOR_MEMORY.set(IDLE_WAIT_TIME_FOR_MEMORY);
+        memory_stage = 1;
+    }
+    else if (memory_stage == 1)
+    {
+        if (IDLE_WAIT_TIMER_FOR_MEMORY.is_ready() && !main_instance.is_processing) memory_stage = 2;
+    }
+    else if (memory_stage == 2)
+    {
+        if (memory_job >= jobs.size())
+        {
+            memory_stage = 100;
+            return;
+        }
+        const memory_inserts::JOB& job = jobs[memory_job];
+        memory_inserts::CONVERSATION conversation;
+        {
+            std::lock_guard<std::mutex> lock(history_mutex);
+            conversation = memory_inserts::build_conversation(main_instance.history, job.user_only, 30, 6000);
+        }
+        if (!memory_inserts::enough(conversation, job.user_only))
+        {
+            ++memory_job; // not enough to judge - leave this slot as it is, try the next sub-job
+            return;
+        }
+        prepare_json_chat(MEMORY_CHAT, main_instance, std::string("sidetrack-memory-") + job.key, job.instructions);
+        memory_comms.INPUT_FROM_USER.set(memory_inserts::question(conversation));
+        start_second_guess_call(*MEMORY_CHAT, memory_comms, nullptr, memory_inserts::result_format());
+        memory_stage = 3;
+    }
+    else if (memory_stage == 3 || memory_stage == 5)
+    {
+        if (MEMORY_CHAT->is_processing) return; // still working - next tick
+        if (MEMORY_CHAT->chat_thread.joinable()) MEMORY_CHAT->chat_thread.join();
+        memory_stage = (memory_stage == 3) ? 4 : 0;
+    }
+    else if (memory_stage == 4)
+    {
+        const memory_inserts::JOB& job = jobs[memory_job];
+        memory_inserts::RESULT answer = memory_inserts::parse_result(trim(MEMORY_CHAT->last_received.response), memory_inserts::MAX_TEXT_CHARS);
+
+        bool changed = false;
+        std::string what;
+        if (!MEMORY_CHAT->last_received.complete || !answer.ok)
+        {
+            what = std::string(job.key) + ": no usable answer - keeping the current slot";
+        }
+        else if (answer.useful)
+        {
+            Message note;
+            note.role = "system";
+            note.content = std::string(job.prefix) + answer.text;
+            main_instance.set_protected_slot(job.slot, note);
+            changed = true;
+            what = std::string(job.key) + ": installed slot " + std::to_string(job.slot) + ": " + answer.text;
+        }
+        else
+        {
+            changed = main_instance.clear_protected_slot(job.slot);
+            what = std::string(job.key) + (changed ? ": nothing clear - removed slot " + std::to_string(job.slot) : ": nothing clear - no slot to remove");
+        }
+
+        if (changed)
+        {
+            main_instance.save_history();
+            // An insert or a removal changes history's length - not activity (see this routine's comment).
+            std::lock_guard<std::mutex> lock(history_mutex);
+            SECOND_GUESS_PREVIOUS_HISTORY_SIZE = main_instance.history.size();
+            ABOUT_USER_PREVIOUS_HISTORY_SIZE = main_instance.history.size();
+            SUBCON_NOTE_PREVIOUS_HISTORY_SIZE = main_instance.history.size();
+        }
+        DEBUG_LOG_CLASS::instance().log_event("sidetrack-memory", what);
+
+        ++memory_job;
+        memory_stage = 2; // next sub-job (stage 2 parks at 100 when the list is done)
+    }
+}
+
 void SIDETRACK_CLASS::create(const ai_root& main_instance)
 {
     // Same backend as the main chat, with a copy of its properties (open()
@@ -1195,6 +1424,8 @@ void SIDETRACK_CLASS::shutdown()
 {
     if (SIDETRACK_CHAT_INSTANCE) SIDETRACK_CHAT_INSTANCE->request_exit();
     if (ABOUT_USER_CHAT) ABOUT_USER_CHAT->request_exit();
+    if (MEMORY_CHAT) MEMORY_CHAT->request_exit();
+    if (RECAP_CHAT) RECAP_CHAT->request_exit();
 }
 
 void SIDETRACK_CLASS::check(IO_WORKER_CLASS& io_worker, ai_root& main_instance, COMMS& comms, std::vector<std::unique_ptr<TOOL_BASE>>& tools_list, TOOL_WORKER_CLASS* tool_worker, CLASS_SYSTEM* system)
@@ -1240,6 +1471,11 @@ void SIDETRACK_CLASS::check(IO_WORKER_CLASS& io_worker, ai_root& main_instance, 
     // Subcon's quick note (history slot -3) - same rule as above: before the
     // PREVIOUS_HISTORY_SIZE update, so its own insert/removal is not activity.
     run_subcon_note(main_instance, tool_worker);
+
+
+    // Memory inserts (history slots -4 goal, -5 status) - same rule: before the
+    // PREVIOUS_HISTORY_SIZE update, and it moves the other baselines itself.
+    run_memory_inserts(main_instance);
 
 
     // if all stages at 100, do not reset until something happens in main.

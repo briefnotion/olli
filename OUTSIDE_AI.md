@@ -77,7 +77,7 @@ The HTTP call stays open. The door registers a second tool, `reply_to_outside(re
 it after doing the work, which is an ordinary olli -> tool `call`, so nothing in olli changes and the reply reports
 what the real tool result said. The door hands the sentence to the waiting call. Limits: 60 s wait (then `504`), 4
 waiting at once, reply cut to 1000 characters, an id that is not waiting is an error for the model. Costs one extra
-model call per ask, and depends on the model making it. Not tried on a live olli yet.
+model call per ask, and depends on the model making it. Tried live on ron 2026-12-23: the time, the lights and a Shakespeare line each came back as olli's one-sentence reply in about 1 second, and second-guess reviewed each once.
 
 ## Config, keys, safety
 

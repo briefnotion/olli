@@ -2,7 +2,7 @@
 
 **Status: stage 1 is built (`tools/outside_ai/`), tested against a stub olli, and tried on the real olli on 2026-12-23:
 "blink the lights" made olli call `set_hue_light` itself, "say a random Shakespeare line" was quoted, and olli stayed
-responsive (one short run). The `input` fallback and stage 2 are not built, and the fallback was not needed.** Outside programs (Claude Code first) tell olli what they
+responsive (one short run). The `input` fallback and the `reply` message of stage 2 below are not built, and the fallback was not needed. A different answer-back, `POST /ask` with the tool `reply_to_outside` (see "Answer back without an olli change"), was added the same day.** Outside programs (Claude Code first) tell olli what they
 want in plain words, through a small remote tool. Nothing bespoke on the wire: the tool forwards the
 text, olli's own model decides what to do with it, using all its tools and the conversation.
 
@@ -67,6 +67,17 @@ A second message, olli -> tool, when the turn ends:
 (`input` then carries the same `request_id`.) The reply crosses from the chat thread to the tool worker
 thread, where olli has had races, and "the turn is finished" needs care with tool follow-ups. It gets
 its own design pass after stage 1 has been used for a while.
+
+## Answer back without an olli change: `/ask` + `reply_to_outside` (built 2026-12-23)
+
+Instead of olli sending a `reply` message (stage 2 above), the question itself says how to answer. `POST /ask` sends:
+"Message from claude-code (a program, not the user), request r1a2b3c: blink the lights. When you have done what it
+asks, call the tool reply_to_outside with request_id r1a2b3c and one plain sentence saying what you did or found."
+The HTTP call stays open. The door registers a second tool, `reply_to_outside(request_id, text)`; olli's model calls
+it after doing the work, which is an ordinary olli -> tool `call`, so nothing in olli changes and the reply reports
+what the real tool result said. The door hands the sentence to the waiting call. Limits: 60 s wait (then `504`), 4
+waiting at once, reply cut to 1000 characters, an id that is not waiting is an error for the model. Costs one extra
+model call per ask, and depends on the model making it. Not tried on a live olli yet.
 
 ## Config, keys, safety
 

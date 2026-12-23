@@ -26,7 +26,7 @@ install_file() {
 
 install_file "$BUILD_DIR/olli" olli
 
-for tool in hue clock presence subcon mail mcp_bridge; do
+for tool in hue clock presence subcon mail mcp_bridge outside_ai; do
     install_file "$TOOLS_DIR/$tool/$tool" "$tool"
 done
 
@@ -37,6 +37,10 @@ done
 # directory, rag_db_test, is a test harness, not a deployable program).
 install_file "$TOOLS_DIR/rag/rag_tool/rag_tool" rag_tool
 install_file "$TOOLS_DIR/rag/rag_admin/rag_admin" rag_admin
+
+# olli_say is outside_ai's command-line helper (a shell script, nothing to
+# build): it sends a message through the outside_ai door.
+install_file "$TOOLS_DIR/outside_ai/olli_say" olli_say
 
 install_file "$BUILD_DIR/start_session.sh" start_session.sh
 cp -v "$BUILD_DIR/SETUP.txt" "$DEST/"

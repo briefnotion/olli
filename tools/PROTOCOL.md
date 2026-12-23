@@ -218,6 +218,11 @@ terminal, not just compiling:
   `sync_collection()` both gained a `verbose` parameter (default `true` -
   `rag_admin`'s call site is unchanged); `rag_tool` passes `false`.
 
+A note on ports: `tools/outside_ai/` also opens a small HTTP listener of its own (port **47604**,
+loopback only) for outside programs to call. That is not part of this protocol - the tool is still
+an ordinary client of olli's port 47601; the HTTP side only feeds it messages to forward as `event`s
+and takes olli's answer from an ordinary `call` (the tool `reply_to_outside`).
+
 ## Two servers: olli and subcon
 
 A tool can be reachable by two servers at once: olli's own listener

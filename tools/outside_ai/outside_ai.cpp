@@ -2,9 +2,12 @@
 //
 //   outside program --HTTP, 127.0.0.1:47604--> outside_ai --olli_link, :47601--> olli
 //
-// One call, POST /say. The text is checked, labelled as coming from a program (not the user) and sent to
-// olli as a message-only `event`; olli's own model decides what to do with it. The caller is told only
-// that it was handed over. See ../../OUTSIDE_AI.md for the design and why it is shaped this way.
+// Two calls. POST /say: the text is checked, labelled as coming from a program (not the user) and sent to
+// olli as a message-only `event`; olli's own model decides what to do with it, and the caller is told only
+// that it was handed over. POST /ask: the same, but the message also carries a request id and asks olli to
+// answer by calling the tool reply_to_outside; the HTTP call stays open until that call arrives (or a
+// time limit passes) and then returns olli's answer. The answer travels as an ordinary olli -> tool call,
+// so olli itself needs no change. See ../../OUTSIDE_AI.md.
 //
 // Everything runs in one select() loop on one thread, like the other tools: the olli link, the listening
 // socket and the few open HTTP connections. The HTTP handling is a small hand-written reader (loopback,
@@ -13,9 +16,10 @@
 // The profile folder (where the config, the keys and the log live) is learned from olli's identity message,
 // like the mcp_bridge. Until olli names a profile every call is answered 503.
 //
-// Also registers one read-only tool for olli's model, get_outside_requests: the last few messages that came
-// in. It is there so the model can answer "who has been sending you messages?", and because a tool that
-// registers no tools at all would share the single-instance lock name "unknown" with other such tools.
+// Registers two tools for olli's model. get_outside_requests (read-only): the last few messages that came in,
+// so the model can answer "who has been sending you messages?" - it stays FIRST in the register message
+// because the single-instance lock is named after the first tool (and a tool that registers nothing would
+// share the lock name "unknown" with other such tools). reply_to_outside: the answer to a /ask.
 
 #include <nlohmann/json.hpp>
 
@@ -61,6 +65,9 @@ namespace {
     constexpr size_t LOG_TEXT_CHARS = 80;
     constexpr int LOG_TAIL_LINES = 10;
     constexpr size_t MIN_KEY_CHARS = 16;
+    constexpr int DEFAULT_ASK_TIMEOUT_SECONDS = 60;      // how long /ask waits for olli's reply_to_outside
+    constexpr size_t MAX_PENDING_ASKS = 4;               // /ask calls waiting for an answer at once
+    constexpr size_t MAX_REPLY_CHARS = 1000;
 
     void say(const std::string& line)
     {
@@ -299,6 +306,18 @@ namespace {
                     {"name", "get_outside_requests"},
                     {"description", "Lists the most recent messages that outside programs (such as an AI coding assistant) sent to olli through the outside AI door, with when, who and whether each was accepted. Use it only when the user asks who or what has been sending messages to olli."},
                     {"parameters", {{"type", "object"}, {"properties", json::object()}}}
+                },
+                {
+                    {"name", "reply_to_outside"},
+                    {"description", "Sends an answer back to an outside program (such as an AI coding assistant) that asked you something and gave you a request id. Use it only when a message from an outside program tells you to reply and gives a request id, after you have done what it asked. Give the request id exactly as it was given."},
+                    {"parameters", {
+                        {"type", "object"},
+                        {"properties", {
+                            {"request_id", {{"type", "string"}, {"description", "The request id from the outside program's message, for example r3fa9c1"}}},
+                            {"text", {{"type", "string"}, {"description", "One plain sentence: what you did or what you found."}}}
+                        }},
+                        {"required", json::array({"request_id", "text"})}
+                    }}
                 }
             })}
         };
@@ -311,6 +330,7 @@ namespace {
         int fd = -1;
         std::string buffer;
         Clock::time_point started;
+        bool held = false;               // a /ask waiting for olli's answer: no 3 second limit, only watched for the client leaving
     };
 
     struct REQUEST
@@ -323,8 +343,12 @@ namespace {
 
     struct RESPONSE
     {
+        RESPONSE() = default;
+        RESPONSE(int response_code, json response_body, std::string hold = "") : code(response_code), body(std::move(response_body)), hold_request_id(std::move(hold)) {}
+
         int code = 200;
         json body;
+        std::string hold_request_id;     // set for an accepted /ask: the connection stays open until the answer comes
     };
 
     const char* reason_for(int code)
@@ -338,6 +362,7 @@ namespace {
             case 413: return "Payload Too Large";
             case 429: return "Too Many Requests";
             case 503: return "Service Unavailable";
+            case 504: return "Gateway Timeout";
             default:  return "Error";
         }
     }
@@ -408,10 +433,24 @@ namespace {
 
     // ---- the door ------------------------------------------------------------------------------------------------
 
+    // A /ask waiting for olli's reply_to_outside, and an answer ready to go out on its held connection.
+    struct PENDING_ASK
+    {
+        std::string caller;
+        int fd = -1;
+        Clock::time_point deadline;
+    };
+
+    struct COMPLETED_ASK
+    {
+        int fd = -1;
+        RESPONSE response;
+    };
+
     class DOOR
     {
         public:
-            DOOR(OLLI_LINK& olli_link) : link(olli_link) {}
+            DOOR(OLLI_LINK& olli_link, int ask_timeout) : link(olli_link), ask_timeout_seconds(ask_timeout) {}
 
             // Called with the folder the profile lives in; loads its config and keys.
             void activate(const fs::path& dir, const std::string& label)
@@ -432,6 +471,7 @@ namespace {
 
             void deactivate()
             {
+                fail_all_pending("olli disconnected before it answered");
                 if (active) say("profile " + profile_label + " unloaded - the door is closed");
                 active = false;
                 settings = SETTINGS{};
@@ -458,7 +498,8 @@ namespace {
                 return text;
             }
 
-            RESPONSE handle(const REQUEST& request)
+            // connection_fd is the HTTP connection the request came in on: a /ask keeps it open until olli answers.
+            RESPONSE handle(const REQUEST& request, int connection_fd)
             {
                 // Browsers add an Origin header to requests a web page makes; a program on this machine does not.
                 if (request.headers.count("origin")) {
@@ -487,8 +528,9 @@ namespace {
                 if (request.method == "GET" && request.path == "/status") {
                     return finish(caller_name, "/status", "ok", "", {200, {{"ok", true}, {"olli_connected", link.is_connected()}, {"profile", profile_label}}});
                 }
-                if (!(request.method == "POST" && request.path == "/say")) {
-                    return finish(caller_name, request.path, "refused: unknown call", "", error_response(404, "unknown call - use POST /say or GET /status"));
+                const bool is_ask = request.path == "/ask";
+                if (!(request.method == "POST" && (request.path == "/say" || is_ask))) {
+                    return finish(caller_name, request.path, "refused: unknown call", "", error_response(404, "unknown call - use POST /say, POST /ask or GET /status"));
                 }
 
                 // The text: JSON {"text": "..."} or, for a plain-text body, the body itself.
@@ -506,13 +548,16 @@ namespace {
                 }
                 text = one_line(text);
                 if (text.empty()) {
-                    return finish(caller_name, "/say", "refused: no text", "", error_response(400, "no text - send {\"text\": \"...\"} or a plain-text body"));
+                    return finish(caller_name, request.path, "refused: no text", "", error_response(400, "no text - send {\"text\": \"...\"} or a plain-text body"));
                 }
                 if (text.size() > settings.max_text) {
-                    return finish(caller_name, "/say", "refused: too long", text, error_response(413, "text is longer than " + std::to_string(settings.max_text) + " characters"));
+                    return finish(caller_name, request.path, "refused: too long", text, error_response(413, "text is longer than " + std::to_string(settings.max_text) + " characters"));
                 }
                 if (!link.is_connected()) {
-                    return finish(caller_name, "/say", "refused: olli not connected", text, error_response(503, "olli is not connected"));
+                    return finish(caller_name, request.path, "refused: olli not connected", text, error_response(503, "olli is not connected"));
+                }
+                if (is_ask && pending_asks.size() >= MAX_PENDING_ASKS) {
+                    return finish(caller_name, request.path, "refused: too many waiting", text, error_response(429, "too many questions are already waiting for olli"));
                 }
 
                 // The same words from the same caller twice inside half a minute: said once. Every message of the
@@ -522,8 +567,9 @@ namespace {
                 auto window_start = now - std::chrono::seconds(DUPLICATE_WINDOW_SECONDS);
                 while (!caller->recent_texts.empty() && caller->recent_texts.front().second < window_start) caller->recent_texts.pop_front();
                 for (const auto& earlier : caller->recent_texts) {
+                    if (is_ask) break;       // a question may be asked again; only /say repeats are dropped
                     if (earlier.first == text) {
-                        return finish(caller_name, "/say", "dropped: repeat", text, {200, {{"ok", true}, {"queued", false}, {"duplicate", true}}});
+                        return finish(caller_name, request.path, "dropped: repeat", text, {200, {{"ok", true}, {"queued", false}, {"duplicate", true}}});
                     }
                 }
 
@@ -532,20 +578,106 @@ namespace {
                 while (!caller->accepted.empty() && caller->accepted.front() < minute_ago) caller->accepted.pop_front();
                 while (!global_accepted.empty() && global_accepted.front() < minute_ago) global_accepted.pop_front();
                 if (static_cast<int>(caller->accepted.size()) >= caller->max_per_minute || static_cast<int>(global_accepted.size()) >= GLOBAL_MAX_PER_MINUTE) {
-                    return finish(caller_name, "/say", "refused: rate limit", text, error_response(429, "too many messages this minute"));
+                    return finish(caller_name, request.path, "refused: rate limit", text, error_response(429, "too many messages this minute"));
                 }
 
                 caller->accepted.push_back(now);
                 global_accepted.push_back(now);
-                caller->recent_texts.emplace_back(text, now);
+                if (!is_ask) caller->recent_texts.emplace_back(text, now);
 
-                link.send_event("Message from " + caller_name + " (a program, not the user): " + text);
-                return finish(caller_name, "/say", "queued", text, {200, {{"ok", true}, {"queued", true}}});
+                if (!is_ask) {
+                    link.send_event("Message from " + caller_name + " (a program, not the user): " + text);
+                    return finish(caller_name, request.path, "queued", text, {200, {{"ok", true}, {"queued", true}}});
+                }
+
+                // /ask: the message carries a request id and tells olli how to answer. The HTTP call is held open
+                // (hold_request_id) until olli calls reply_to_outside with that id, or the time runs out.
+                std::string request_id = "r" + new_request_id();
+                link.send_event("Message from " + caller_name + " (a program, not the user), request " + request_id + ": " + text
+                                + ". When you have done what it asks, call the tool reply_to_outside with request_id " + request_id
+                                + " and one plain sentence saying what you did or found. If you cannot do it, say so in that sentence.");
+                pending_asks[request_id] = {caller_name, connection_fd, now + std::chrono::seconds(ask_timeout_seconds)};
+                RESPONSE held;
+                held.hold_request_id = request_id;
+                return finish(caller_name, request.path, "asked " + request_id, text, held);
+            }
+
+            // olli called reply_to_outside. True if a /ask with that id was waiting (its answer is then ready to send);
+            // otherwise problem says why, for olli's model to read.
+            bool take_reply(const std::string& request_id_in, const std::string& text_in, std::string& problem)
+            {
+                std::string request_id = lower(trim(request_id_in));
+                auto found = pending_asks.find(request_id);
+                if (found == pending_asks.end()) {
+                    problem = "No outside request with that id is waiting. It may have timed out, or the id was not copied exactly.";
+                    return false;
+                }
+                std::string text = one_line(text_in);
+                if (text.size() > MAX_REPLY_CHARS) text = text.substr(0, MAX_REPLY_CHARS);
+                if (text.empty()) {
+                    problem = "The reply text was empty. Call reply_to_outside again with one sentence.";
+                    return false;
+                }
+                log_line(found->second.caller, "/ask", "replied " + request_id, text);
+                completed.push_back({found->second.fd, {200, {{"ok", true}, {"request_id", request_id}, {"reply", text}}, ""}});
+                pending_asks.erase(found);
+                return true;
+            }
+
+            // Once a tick: answers /ask calls olli did not answer in time.
+            void sweep()
+            {
+                auto now = Clock::now();
+                for (auto it = pending_asks.begin(); it != pending_asks.end();) {
+                    if (now >= it->second.deadline) {
+                        log_line(it->second.caller, "/ask", "no reply " + it->first, "");
+                        completed.push_back({it->second.fd, {504, {{"ok", false}, {"request_id", it->first}, {"error", "olli did not reply in time"}}, ""}});
+                        it = pending_asks.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+            }
+
+            // The HTTP client went away while its /ask was waiting: nothing is left to answer.
+            void cancel_fd(int fd)
+            {
+                for (auto it = pending_asks.begin(); it != pending_asks.end();) {
+                    if (it->second.fd == fd) {
+                        log_line(it->second.caller, "/ask", "caller gave up " + it->first, "");
+                        it = pending_asks.erase(it);
+                    } else {
+                        ++it;
+                    }
+                }
+            }
+
+            void fail_all_pending(const std::string& reason)
+            {
+                for (auto& [request_id, ask] : pending_asks) {
+                    log_line(ask.caller, "/ask", "failed " + request_id + ": " + reason, "");
+                    completed.push_back({ask.fd, {503, {{"ok", false}, {"request_id", request_id}, {"error", reason}}, ""}});
+                }
+                pending_asks.clear();
+            }
+
+            // Answers ready to go out on their held connections.
+            std::vector<COMPLETED_ASK> take_completed()
+            {
+                std::vector<COMPLETED_ASK> out;
+                out.swap(completed);
+                return out;
             }
 
         private:
             // Every answer goes through here so every call, accepted or refused, leaves one line in the log.
             RESPONSE finish(const std::string& caller, const std::string& call, const std::string& result, const std::string& text, RESPONSE response)
+            {
+                log_line(caller, call, result, text);
+                return response;
+            }
+
+            void log_line(const std::string& caller, const std::string& call, const std::string& result, const std::string& text)
             {
                 std::string line = now_text() + "  " + caller + "  " + call + "  " + result;
                 if (!text.empty()) line += "  \"" + text.substr(0, LOG_TEXT_CHARS) + (text.size() > LOG_TEXT_CHARS ? "..." : "") + "\"";
@@ -554,10 +686,20 @@ namespace {
                     std::ofstream file(log_path(profile_dir), std::ios::app);
                     file << line << "\n";
                 }
-                return response;
+            }
+
+            // Six hex characters from the kernel's random bytes; short enough for a model to copy exactly.
+            static std::string new_request_id()
+            {
+                std::string key;
+                if (!make_key(key)) return "000000";
+                return key.substr(0, 6);
             }
 
             OLLI_LINK& link;
+            int ask_timeout_seconds;
+            std::map<std::string, PENDING_ASK> pending_asks;
+            std::vector<COMPLETED_ASK> completed;
             bool active = false;
             fs::path profile_dir;
             std::string profile_label;
@@ -574,6 +716,7 @@ namespace {
         bool profile_given = false;
         std::string dir_override;            // --dir PATH: use this folder (for tests)
         int olli_port = OLLI_TOOL_PORT;
+        int ask_timeout = DEFAULT_ASK_TIMEOUT_SECONDS;   // --ask-timeout N: seconds /ask waits for olli's reply_to_outside
         int port = DEFAULT_PORT;
         std::string new_caller;
     };
@@ -592,6 +735,7 @@ namespace {
                      "                    Needs --profile (or --dir). The key is saved in the profile folder, never printed.\n"
                      "  --dir PATH        Use this folder as the profile folder (for tests).\n"
                      "  --olli-port N     Dial olli on this port instead of " << OLLI_TOOL_PORT << " (for tests).\n"
+                     "  --ask-timeout N   Seconds a POST /ask waits for olli's answer (default " << DEFAULT_ASK_TIMEOUT_SECONDS << ").\n"
                      "  -h, --help        Show this help and exit.\n";
     }
 
@@ -632,6 +776,7 @@ int main(int argc, char* argv[])
         else if (arg == "--profile" && i + 1 < argc) { options.profile = argv[++i]; options.profile_given = true; }
         else if (arg == "--dir" && i + 1 < argc) { options.dir_override = argv[++i]; }
         else if (arg == "--olli-port" && i + 1 < argc) { options.olli_port = std::atoi(argv[++i]); }
+        else if (arg == "--ask-timeout" && i + 1 < argc) { options.ask_timeout = std::max(1, std::atoi(argv[++i])); }
         else if (arg == "--new-caller" && i + 1 < argc) { options.new_caller = argv[++i]; }
         else if (!arg.empty() && arg[0] != '-') { options.host = arg; }
         else { std::cerr << "Unknown option: " << arg << "\n\n"; print_usage(argv[0]); return 1; }
@@ -680,7 +825,7 @@ int main(int argc, char* argv[])
     }
     say("listening on 127.0.0.1:" + std::to_string(options.port) + " (loopback only)");
 
-    DOOR door(link);
+    DOOR door(link, options.ask_timeout);
     if (!pinned_dir.empty()) door.activate(pinned_dir, pinned_label);
 
     std::vector<CONNECTION> connections;
@@ -723,12 +868,27 @@ int main(int argc, char* argv[])
                 else say("olli sent a profile name this tool will not use - ignoring it");
             } else if (type == "call") {
                 std::string call_id = message.value("call_id", "");
-                if (message.value("name", "") == "get_outside_requests") link.send_result(call_id, door.recent_requests());
-                else link.send_error(call_id, "Unknown tool name: " + message.value("name", ""));
+                std::string tool_name = message.value("name", "");
+                if (tool_name == "get_outside_requests") {
+                    link.send_result(call_id, door.recent_requests());
+                } else if (tool_name == "reply_to_outside") {
+                    json arguments = message.value("arguments", json::object());
+                    std::string request_id = arguments.is_object() && arguments.value("request_id", json("")).is_string() ? arguments.value("request_id", "") : "";
+                    std::string text = arguments.is_object() && arguments.value("text", json("")).is_string() ? arguments.value("text", "") : "";
+                    std::string problem;
+                    if (door.take_reply(request_id, text, problem)) link.send_result(call_id, "Delivered. Nothing more to do - do not repeat the answer.");
+                    else link.send_error(call_id, problem);
+                } else {
+                    link.send_error(call_id, "Unknown tool name: " + tool_name);
+                }
             }
         }
         // A dropped olli connection closes the door until olli says who it is again (unless the folder was fixed).
-        if (link.consume_disconnected() && pinned_dir.empty()) door.deactivate();
+        if (link.consume_disconnected()) {
+            door.fail_all_pending("olli disconnected before it answered");
+            if (pinned_dir.empty()) door.deactivate();
+        }
+        door.sweep();
 
         // ---- new HTTP connections ----
         if (ready > 0 && FD_ISSET(listen_fd, &read_fds)) {
@@ -757,8 +917,13 @@ int main(int argc, char* argv[])
                     REQUEST request;
                     PARSE result = parse_request(connection.buffer, request);
                     if (result == PARSE::DONE) {
-                        send_response(connection.fd, door.handle(request));
-                        finished = true;
+                        RESPONSE answer = door.handle(request, connection.fd);
+                        if (!answer.hold_request_id.empty()) {
+                            connection.held = true;      // a /ask: answered later, when olli calls reply_to_outside
+                        } else {
+                            send_response(connection.fd, answer);
+                            finished = true;
+                        }
                     } else if (result == PARSE::TOO_BIG) {
                         send_response(connection.fd, error_response(413, "request too large"));
                         finished = true;
@@ -768,9 +933,10 @@ int main(int argc, char* argv[])
                     }
                 } else if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
                     finished = true;          // the client closed or the socket failed
+                    if (connection.held) door.cancel_fd(connection.fd);
                 }
             }
-            if (!finished && Clock::now() - connection.started > std::chrono::seconds(CONNECTION_TIMEOUT_SECONDS)) {
+            if (!finished && !connection.held && Clock::now() - connection.started > std::chrono::seconds(CONNECTION_TIMEOUT_SECONDS)) {
                 finished = true;
             }
 
@@ -779,6 +945,18 @@ int main(int argc, char* argv[])
                 connections.erase(connections.begin() + static_cast<std::ptrdiff_t>(i));
             } else {
                 ++i;
+            }
+        }
+
+        // ---- answers for /ask calls that have been waiting ----
+        for (const auto& done : door.take_completed()) {
+            for (size_t i = 0; i < connections.size(); ++i) {
+                if (connections[i].fd == done.fd && connections[i].held) {      // skip one whose client already left
+                    send_response(done.fd, done.response);
+                    close(done.fd);
+                    connections.erase(connections.begin() + static_cast<std::ptrdiff_t>(i));
+                    break;
+                }
             }
         }
     }

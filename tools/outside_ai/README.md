@@ -28,6 +28,7 @@ All need the caller's key in an `X-Olli-Key` header.
 | Call | What it does |
 |---|---|
 | `POST /say` | Body is `{"text": "..."}` (Content-Type JSON) or the plain text itself. Sends it to olli. Answers `{"ok":true,"queued":true}`. |
+| `POST /ask` | Same body as `/say`, but the call is held open until olli answers. The message olli gets carries a request id and asks it to call the tool `reply_to_outside` with that id and one sentence when it has done the job. Answers `200 {"ok":true,"request_id":"r1a2b3c","reply":"..."}`, or `504` if olli did not reply within 60 s (`--ask-timeout`), or `503` if olli disconnected meanwhile. At most 4 asks wait at once (`429`). Asking the same question twice is allowed. |
 | `GET /status` | `{"ok":true,"olli_connected":...,"profile":...}`. Sends nothing to olli. |
 
 Refusals: `401` bad or missing key, `403` the request has an `Origin` header (a web page), `400` no text, `404`
@@ -35,7 +36,14 @@ unknown call, `413` text over `max_text` (default 300) or request too big, `429`
 profile is not there. The same text from the same caller within 30 s is answered `200` with `"queued": false`
 and not sent again.
 
-`olli_say` wraps the calls: `./olli_say --profile ron "the build finished"`, `./olli_say --profile ron --status`.
+`olli_say` wraps the calls: `./olli_say --profile ron "the build finished"`, `./olli_say --profile ron --status`,
+`./olli_say --profile ron --ask "what lights are on?"` (prints olli's reply; `--wait N` sets how long curl waits, default 75).
+
+How `/ask` gets its answer back without any olli change: the door registers a second tool for olli's model,
+`reply_to_outside(request_id, text)`. Olli calls it like any tool, the door matches the id to the waiting HTTP call
+and sends the sentence back. It only works if the model actually makes that call; if it forgets, the caller gets the
+`504`. An id that is not waiting (answered, timed out, or never issued) is an error the model can read. The reply is
+the model's own one-sentence report (in its persona's voice), not a clean machine value.
 
 ## Config
 

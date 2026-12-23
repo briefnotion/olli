@@ -9,6 +9,7 @@ and the door's port are scratch ports, and the stub plays olli. Never run it wit
 import http.client
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -16,7 +17,8 @@ import tempfile
 import threading
 import time
 
-TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "outside_ai")
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOL = os.path.join(HERE, "..", "outside_ai")
 PROFILE = "t_outside"
 
 
@@ -82,8 +84,14 @@ class StubOlli:
                 elif kind == "result":
                     self.results.append(message)
 
-    def call(self, call_id, name):
-        self._send(self.conn, {"type": "call", "call_id": call_id, "name": name, "arguments": {}})
+    def call(self, call_id, name, arguments=None):
+        self._send(self.conn, {"type": "call", "call_id": call_id, "name": name, "arguments": arguments or {}})
+
+    def result_for(self, call_id):
+        for message in self.results:
+            if message.get("call_id") == call_id:
+                return message
+        return None
 
     def drop(self):
         """Close the connection and stop listening, so the tool can't reconnect."""
@@ -225,11 +233,160 @@ def main():
     output = tool.communicate(timeout=5)[0]
     check("the key never appears in the tool's own output", key not in output)
 
+    ask_tests()
+
     print()
     if failures:
         print("%d FAILED: %s" % (len(failures), ", ".join(failures)))
         sys.exit(1)
     print("all passed")
+
+
+def ask_in_thread(port, key, text, store, name):
+    """POST /ask in a thread (it blocks until olli answers); the status and body land in store[name]."""
+    def run():
+        try:
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+            connection.request("POST", "/ask", body=text, headers={"X-Olli-Key": key})
+            response = connection.getresponse()
+            store[name] = (response.status, json.loads(response.read()))
+            connection.close()
+        except Exception as problem:   # shown by the check that waits for the entry
+            store[name] = ("error", str(problem))
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread
+
+
+def request_id_of(olli, index):
+    """The request id the door put in the index-th event it sent olli."""
+    if len(olli.events) <= index:
+        return None
+    match = re.search(r"request (r[0-9a-f]{6}):", olli.events[index]["message"])
+    return match.group(1) if match else None
+
+
+def ask_tests():
+    print()
+    print("---- POST /ask and reply_to_outside ----")
+    home = tempfile.mkdtemp(prefix="outside_ai_ask_test_")
+    env = dict(os.environ, HOME=home)
+    profile_dir = os.path.join(home, "olli_files_" + PROFILE)
+    olli_port, door_port = free_port(), free_port()
+    subprocess.run([TOOL, "--profile", PROFILE, "--new-caller", "claude-code"], env=env, capture_output=True, text=True)
+    key = open(os.path.join(profile_dir, "outside_ai_key_claude-code.txt")).read().strip()
+    # Several asks follow each other quickly here; raise this caller's per-minute limit so the cap on asks waiting at once is what gets tested.
+    config_path = os.path.join(profile_dir, "outside_ai.json")
+    config = json.load(open(config_path))
+    config["callers"]["claude-code"]["max_per_minute"] = 15
+    json.dump(config, open(config_path, "w"))
+    tool = subprocess.Popen([TOOL, "--olli-port", str(olli_port), "--port", str(door_port), "--ask-timeout", "3"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    olli = StubOlli(olli_port, PROFILE)
+    wait_for(lambda: olli.registered is not None)
+    time.sleep(0.8)
+    good = {"X-Olli-Key": key}
+
+    names = [t["name"] for t in (olli.registered or {}).get("tools", [])]
+    check("tool registers reply_to_outside, with get_outside_requests still first", names == ["get_outside_requests", "reply_to_outside"], names)
+
+    # A normal ask and answer.
+    store = {}
+    ask_in_thread(door_port, key, "what time do you think it is", store, "a1")
+    check("the ask reaches olli as an event", wait_for(lambda: len(olli.events) == 1), olli.events)
+    rid = request_id_of(olli, 0)
+    message = olli.events[0]["message"] if olli.events else ""
+    check("the event names the caller, the request id and the reply tool", rid is not None and "claude-code (a program, not the user)" in message and "reply_to_outside" in message and ("request_id " + str(rid)) in message, message)
+    time.sleep(0.5)
+    check("the caller is still waiting before olli answers", "a1" not in store, store)
+
+    status, body = request(door_port, "POST", "/say", "meanwhile, a say", good)
+    check("a /say works while an ask is waiting", status == 200 and body.get("queued") is True, (status, body))
+
+    olli.call("k1", "reply_to_outside", {"request_id": rid, "text": "It is 12:41."})
+    check("olli's reply is delivered to the waiting caller", wait_for(lambda: "a1" in store), store)
+    check("the caller gets 200, ok, the id and olli's sentence", store.get("a1") == (200, {"ok": True, "request_id": rid, "reply": "It is 12:41."}), store.get("a1"))
+    check("olli is told it was delivered", wait_for(lambda: olli.result_for("k1") is not None) and "Delivered" in olli.result_for("k1").get("result", ""), olli.results)
+
+    # The same id again, and an id never issued: errors for olli's model to read.
+    olli.call("k2", "reply_to_outside", {"request_id": rid, "text": "again"})
+    check("a second reply to an answered id is an error", wait_for(lambda: olli.result_for("k2") is not None) and "error" in olli.result_for("k2"), olli.results)
+    olli.call("k3", "reply_to_outside", {"request_id": "rabcdef", "text": "who?"})
+    check("an id nobody asked is an error", wait_for(lambda: olli.result_for("k3") is not None) and "error" in olli.result_for("k3"), olli.results)
+    olli.call("k4", "reply_to_outside", {"text": "no id"})
+    check("a reply with no id is an error", wait_for(lambda: olli.result_for("k4") is not None) and "error" in olli.result_for("k4"), olli.results)
+
+    # The id is matched without caring about case or spaces, long and empty replies are handled.
+    before = len(olli.events)
+    ask_in_thread(door_port, key, "a long answer please", store, "a2")
+    wait_for(lambda: len(olli.events) == before + 1)
+    rid2 = request_id_of(olli, before)
+    olli.call("k5", "reply_to_outside", {"request_id": "  " + str(rid2).upper() + " ", "text": ""})
+    check("an empty reply text is refused and the caller keeps waiting", wait_for(lambda: olli.result_for("k5") is not None) and "error" in olli.result_for("k5") and "a2" not in store, olli.results)
+    olli.call("k6", "reply_to_outside", {"request_id": "  " + str(rid2).upper() + " ", "text": "z" * 3000})
+    check("an id with spaces and capitals still matches; a long reply is cut to 1000", wait_for(lambda: "a2" in store) and store["a2"][0] == 200 and len(store["a2"][1]["reply"]) == 1000, store.get("a2"))
+
+    # The same question asked twice is not dropped as a repeat (only /say repeats are).
+    before = len(olli.events)
+    ask_in_thread(door_port, key, "what time do you think it is", store, "a3")
+    check("asking the same question again is allowed", wait_for(lambda: len(olli.events) == before + 1), olli.events)
+    rid3 = request_id_of(olli, before)
+    check("each ask gets its own id", rid3 is not None and rid3 != rid)
+
+    # No answer in time: 504, and a late answer is an error.
+    check("an unanswered ask ends with 504 after the time limit", wait_for(lambda: "a3" in store, 6) and store["a3"][0] == 504 and store["a3"][1].get("ok") is False, store.get("a3"))
+    olli.call("k7", "reply_to_outside", {"request_id": rid3, "text": "too late"})
+    check("a late reply is an error for olli", wait_for(lambda: olli.result_for("k7") is not None) and "error" in olli.result_for("k7"), olli.results)
+
+    # The caller gives up (closes the connection): nothing is left waiting, a reply is an error.
+    before = len(olli.events)
+    raw = socket.create_connection(("127.0.0.1", door_port), timeout=5)
+    payload = "give up on this"
+    raw.sendall(("POST /ask HTTP/1.1\r\nHost: x\r\nX-Olli-Key: %s\r\nContent-Length: %d\r\n\r\n%s" % (key, len(payload), payload)).encode())
+    wait_for(lambda: len(olli.events) == before + 1)
+    rid4 = request_id_of(olli, before)
+    raw.close()
+    time.sleep(0.5)
+    olli.call("k8", "reply_to_outside", {"request_id": rid4, "text": "anyone?"})
+    check("a reply for a caller who left is an error", wait_for(lambda: olli.result_for("k8") is not None) and "error" in olli.result_for("k8"), olli.results)
+
+    # At most 4 waiting at once.
+    before = len(olli.events)
+    for n in range(4):
+        ask_in_thread(door_port, key, "waiting number %d" % n, store, "w%d" % n)
+        time.sleep(0.15)
+    wait_for(lambda: len(olli.events) == before + 4)
+    status, body = request(door_port, "POST", "/ask", "one too many", good)
+    check("a 5th waiting ask -> 429", status == 429, (status, body))
+
+    # olli goes away with asks waiting: all of them are answered with an error right away.
+    olli.drop()
+    check("when olli disconnects every waiting caller gets 503", wait_for(lambda: all(("w%d" % n) in store for n in range(4)), 6) and all(store["w%d" % n][0] == 503 for n in range(4)), {k: v for k, v in store.items() if k.startswith("w")})
+
+    log = open(os.path.join(profile_dir, "outside_ai_log.txt")).read()
+    check("the log shows the asks, replies, timeouts and the caller who left", all(word in log for word in ["asked r", "replied r", "no reply r", "caller gave up r"]), log)
+    check("the key is nowhere in the log", key not in log)
+    tool.terminate()
+    output = tool.communicate(timeout=5)[0]
+    check("the key never appears in the tool's own output", key not in output)
+
+    # olli_say --ask end to end, against a fresh door and stub.
+    olli_port, door_port = free_port(), free_port()
+    tool = subprocess.Popen([TOOL, "--olli-port", str(olli_port), "--port", str(door_port), "--ask-timeout", "5"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    olli = StubOlli(olli_port, PROFILE)
+    wait_for(lambda: olli.registered is not None)
+    time.sleep(0.8)
+    say_env = dict(env, OLLI_SAY_DIR=profile_dir, OLLI_SAY_PORT=str(door_port))
+    runner = subprocess.Popen([os.path.join(HERE, "..", "olli_say"), "--ask", "--wait", "10", "blink the lights"], env=say_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    wait_for(lambda: len(olli.events) == 1)
+    olli.call("s1", "reply_to_outside", {"request_id": request_id_of(olli, 0), "text": "Blinked them."})
+    out, err = runner.communicate(timeout=10)
+    check("olli_say --ask prints olli's reply and exits 0", runner.returncode == 0 and "Blinked them." in out, (runner.returncode, out, err))
+    runner = subprocess.Popen([os.path.join(HERE, "..", "olli_say"), "--ask", "--wait", "10", "nobody answers"], env=say_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out, err = runner.communicate(timeout=15)
+    check("olli_say --ask exits non-zero when olli does not answer", runner.returncode != 0 and "did not reply" in out, (runner.returncode, out, err))
+    olli.drop()
+    tool.terminate()
+    tool.communicate(timeout=5)
 
 
 if __name__ == "__main__":

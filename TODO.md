@@ -5470,3 +5470,10 @@ comments, text in `"quotes"` joined with `+`, every variable a string, numbers o
 - **Fix:** `start = last_user` (the message is included). Not proven to stop the chains: three ordinary turns reviewed once each afterwards, but they were not the failing kind. To check: type a question that
   needs a tool and a reply (e.g. "who sent those messages?") and see whether its review ends in one round. `tools.cpp` (~lines 828 and 959) also uses `last_real_user_message`; not looked at.
 
+## 2026-12-23 - outside AI door: `/ask` + `reply_to_outside` (built in tools/outside_ai only, no olli change; not tried live)
+
+- `POST /ask` holds the HTTP call; the message olli gets carries a request id and tells it to call `reply_to_outside(request_id, text)`; the door answers the held call. 60 s timeout (`--ask-timeout`), 4 waiting, `olli_say --ask`.
+  Stub tests: 59 checks pass (`python3 tests/test_outside_ai.py`).
+- **To try live:** restart the door (it registers a second tool), then `./olli_say --profile ron --ask "what time do you think it is"`. Watch whether olli's model really calls the reply tool, how
+  long it takes, and whether the second-guess review stays quiet on these turns.
+

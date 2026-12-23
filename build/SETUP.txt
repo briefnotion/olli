@@ -26,12 +26,12 @@ Put the following in ~/.tmux.conf:
     set -g @continuum-save-interval '15'
 
     # tmux-resurrect: also relaunch these programs on restore, not just the shell
-    set -g @resurrect-processes 'btop ~olli ~hue ~presence ~clock'
+    set -g @resurrect-processes 'btop ~olli ~hue ~presence ~clock ~rag_tool ~subcon ~mail ~mcp_bridge ~outside_ai'
 
     # Initialize TPM (keep this line at the very bottom of the file)
     run '~/.tmux/plugins/tpm/tpm'
 
-Note the "~" prefix on olli/hue/presence/clock in @resurrect-processes.
+Note the "~" prefix on each program in @resurrect-processes.
 These programs are launched as "./olli" etc, and tmux-resurrect only
 matches exact command starts unless you use "~" for substring matching.
 Without the "~" prefix, "./olli" will not match a whitelist entry of
@@ -48,19 +48,23 @@ Start tmux, then reload the config and install the plugins:
 
 5. DEPLOY THE OLLI BUILD
 ---------------------------
-From the build directory, run:
+Build olli and each tool you want first (the tools have their own
+Makefiles, e.g. "make" in tools/hue, tools/outside_ai; the rag tools
+are under tools/rag/). Then, from the build directory, run:
 
     ./install_to_home.sh
 
-This copies the olli binary, its tools (hue, clock, presence),
-start_session.sh, and this SETUP.txt file into ~/olli/.
+This copies the olli binary, its tools (hue, clock, presence, subcon,
+mail, mcp_bridge, outside_ai, rag_tool, rag_admin), the olli_say helper
+for outside_ai, start_session.sh, and this SETUP.txt file into ~/olli/.
+Every tool listed must be built or the script stops at the missing one.
 
 6. LAY OUT YOUR SESSION
 --------------------------
 Inside tmux, create a session named "olli" with whatever pane
 layout/splits you want, and in each pane start the program you want
-that pane running (btop, ./olli, ./hue, ./presence, ./clock, or a
-plain shell). From ~/olli/ that looks like:
+that pane running (btop, ./olli, ./hue, ./presence, ./clock, ./subcon, ./mail,
+./mcp_bridge, ./outside_ai, or a plain shell). From ~/olli/ that looks like:
 
     cd ~/olli
     tmux new -s olli

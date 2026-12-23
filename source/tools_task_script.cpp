@@ -700,10 +700,14 @@ void command_wait_ask(SCRIPT_STATE& state, std::string& current_input, COMMS& in
 
 void command_execute_command(SCRIPT_STATE& state, const std::string& current_input, ai_root& instance, COMMS& instance_comms, TOOL_WORKER_CLASS* tool_worker)
 {
+#if 0
+    // SWITCHED OFF 2026-12-23: the script's own "INPUT:" line came out in the AI's colour and read as the AI
+    // speaking. It is no longer sent to the screen at all. (echo_input() now has no visible effect.)
     if (instance_comms.ENABLE_ECHO_INPUT)
     {
         instance_comms.INPUT_FROM_LLM.set("--------------------------\nINPUT: " + current_input + "\n");
     }
+#endif
     instance_comms.INPUT_FROM_USER.set(current_input);
 
     // Run send() on its own thread instead of calling it
@@ -1385,7 +1389,13 @@ static void run_statement(const PARSED_LINE& line, const std::string& text, SCRI
         // history as an assistant message. The answer joins it when it comes.
         keyboard_was_enabled = instance_comms.ENABLE_KEYBOARD_INPUT;
         instance_comms.ENABLE_KEYBOARD_INPUT = true;
+        // 2026-12-23: shown as plain text, with no "REQUEST:" label and no dashed line (they made the script's
+        // question look like a separate voice). It is recorded in the history just below as the AI's.
+        instance_comms.INPUT_FROM_LLM.set(args[0] + "\n");
+#if 0
+        // RETIRED 2026-12-23: the old display.
         instance_comms.INPUT_FROM_LLM.set("--------------------------\nREQUEST: " + args[0] + "\n");
+#endif
         add_history_message(instance, "assistant", args[0]);
         variables.pending_target = line.target;
         state = SCRIPT_STATE::WAIT_USER_ANSWER;

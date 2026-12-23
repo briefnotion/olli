@@ -122,7 +122,7 @@ if (a is "a strong yes")
 | `file_append("name", text)` | Adds the text to the end of that file. Nothing is put between entries. |
 | `keyboard_input("on")` | Turns the keyboard on or off for the script's run (`"on"` / `"off"`). |
 | `tts_output("on")` | Turns speech on or off. |
-| `echo_input("on")` | Shows or hides the `INPUT:` line printed before each `to_ai`. |
+| `echo_input("on")` | Does nothing now: the `INPUT:` line printed before each `to_ai` was switched off (2026-12-23). The command is still accepted, so old scripts keep running. |
 
 File names are cut down to a single name (no folders), as with `[FILE_IN]`.
 

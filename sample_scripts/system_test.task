@@ -1,53 +1,383 @@
 NAME: system test
-PURPOSE: This is a series of a few simple questions to check responses.
+PURPOSE: You are a helpful assistant. Answer each question briefly and plainly.
 DIRECTORY: system_test
-DELAY_TOOL_RETURNS: true
+DELAY_TOOL_RETURNS: false
 LANGUAGE: 2
 ---
+// SYSTEM TEST
+//
+// A menu of checks, one per group of commands. Each check announces itself with
+// to_history, runs, and records PASS, FAIL or UNSURE in two places: the tally
+// shown at the end, and the file results.txt in this task's files folder (which
+// grows with every run - nothing here deletes it).
+//
+//   1  flow control, exact matches, files        no model, so a failure is a real fault
+//   2  asking you things                         you type, wait and press Enter
+//   3  the model's answers                       to_ai, ask_ai and the judge (is)
+//   4  memory                                    the model asks you something and has to remember
+//   5  run() another task
+//   6  real tools                                changes your real lights, uses weather and a timer
+//   a  everything from 1 to 5                    (6 is left out, it touches real things)
+//
+// DELAY_TOOL_RETURNS is false for the whole script: a tool's answer comes back
+// while the line that asked for it is still running, so a later question about
+// the lights is answered from the real, current state.
+//
+// The menu gives up after 2 minutes without an answer and ends the script. The
+// questions inside the tests (and pause) still wait, since you are there by then.
+//
+// There is no sleep command; a timed ask_user("...", 5) that nobody answers is a
+// 5 second wait, and test 2 uses it as exactly that.
+
 to_ai("Turn off thinking mode.")
 
-// Keyboard off for the whole run - ask_user and pause() below each silently
-// turn it on for themselves and restore this setting when done, so nothing
-// else in the script needs to think about it.
+// Keyboard and speech off for the run. ask_user and pause() turn the keyboard on
+// for themselves and put it back; the speech check below turns speech on itself.
 keyboard_input("off")
-
-// TTS off too, just for this first section - unlike keyboard, nothing
-// auto-restores this one, so it's turned back on explicitly below.
 tts_output("off")
 
-to_ai("turn off all the lights.")
-to_ai("Ask the user for the name of a dog.")
-dog = ask_user("What is a name for a dog?")
-to_ai("what was the previous word?")
+tally = ""
+
+label menu
+to_user("\nSYSTEM TEST MENU")
+to_user("  1  flow control, exact matches and files (no model)")
+to_user("  2  asking you things (you type and press Enter)")
+to_user("  3  the model's answers (to_ai, ask_ai, the yes/no/maybe judge)")
+to_user("  4  memory (the model asks you something and must remember)")
+to_user("  5  run another task")
+to_user("  6  real tools (your lights, the weather, a timer)")
+to_user("  a  run 1 to 5     r  results so far     q  finish")
+// No answer in 2 minutes (nobody at the keyboard, or no keyboard at all) ends the
+// script, so a run started that way can't sit waiting forever. An empty Enter
+// counts as no answer too.
+choice = ask_user("Which test? Type 1 to 6, a, r or q.", 120)
+if (choice == "")
+    true: goto menu_timeout
+if (choice == "q")
+    true: goto finish
+if (choice == "r")
+    true: call show_results
+if (choice == "a")
+    true: call run_all
+if (choice == "1")
+    true: call test_flow
+if (choice == "2")
+    true: call test_asking
+if (choice == "3")
+    true: call test_ai
+if (choice == "4")
+    true: call test_memory
+if (choice == "5")
+    true: call test_run
+if (choice == "6")
+    true: call test_tools
+goto menu
+
+label menu_timeout
+to_user("No answer at the menu for 2 minutes, so the system test is ending.")
+
+label finish
+call show_results
+to_user("The results are also in results.txt in this task's files folder.")
+tts_output("off")
+to_history("The system test is complete.")
+stop()
+
+
+// ---- helpers -------------------------------------------------------------
+// A sub has no arguments: the caller sets the variables it needs (name, result,
+// question) first, then calls the sub.
+
+// Writes one result line, with the name and result the caller has set.
+sub record
+line = name + ": " + result
+tally = tally + line + "\n"
+file_append("results.txt", line + "\n")
+to_user("  [" + result + "] " + name)
+end sub
+
+// Asks you a yes/no question, for the things only a person can see or hear.
+sub confirm
+answer = ask_user(question + " (type y for yes)", 30)
+result = "FAIL"
+if (answer == "y")
+    true: result = "PASS"
+if (answer == "")
+    true: result = "NO ANSWER"
+call record
+end sub
+
+sub show_results
+if (tally == "")
+    true: to_user("No checks have run yet.")
+    false: to_user("Results so far:\n" + tally)
+end sub
+
+sub run_all
+call test_flow
+call test_asking
+call test_ai
+call test_memory
+call test_run
+call show_results
+end sub
+
+
+// ---- 1: flow control and files (no model) --------------------------------
+sub test_flow
+to_history("Test 1: flow control, exact matches and files. No model is used, so a failure here is a real fault.")
+word = "up"
+
+name = "== is true for equal text"
+result = "FAIL"
+if (word == "up")
+    true: result = "PASS"
+call record
+
+name = "== is not true for different text"
+result = "PASS"
+if (word == "down")
+    true: result = "FAIL"
+call record
+
+name = "false: runs when == is false"
+result = "FAIL"
+if (word == "down")
+    false: result = "PASS"
+call record
+
+name = "text joined with +"
+joined = "up" + "-" + "down"
+result = "FAIL"
+if (joined == "up-down")
+    true: result = "PASS"
+call record
+
+// If goto works the script lands on the first label and sets PASS. If it
+// doesn't jump, the next line skips to the end and the FAIL stays.
+name = "goto and label"
+result = "FAIL"
+goto flow_jumped
+goto flow_after
+label flow_jumped
+result = "PASS"
+label flow_after
+call record
+
+// flow_inner sets "b", returns, and its last line must never run.
+name = "call, return and nested calls"
+depth = ""
+call flow_outer
+result = "FAIL"
+if (depth == "abd")
+    true: result = "PASS"
+call record
+
+before = file_in("scratch.txt")
+file_append("scratch.txt", "mark\n")
+after = file_in("scratch.txt")
+name = "file_append adds text and file_in reads it back"
+result = "FAIL"
+if (after == before + "mark\n")
+    true: result = "PASS"
+call record
+
+missing = file_in("no_such_file_here.txt")
+name = "file_in of a missing file is an empty text"
+result = "FAIL"
+if (missing == "")
+    true: result = "PASS"
+call record
+end sub
+
+sub flow_outer
+depth = depth + "a"
+call flow_inner
+depth = depth + "d"
+end sub
+
+sub flow_inner
+depth = depth + "b"
+return
+depth = depth + "x"
+end sub
+
+
+// ---- 2: asking you things ------------------------------------------------
+sub test_asking
+to_history("Test 2: asking you things. Follow what is written on the screen.")
+
+answer = ask_user("Type the word apple and press Enter.")
+name = "ask_user returns what you typed"
+result = "FAIL"
+if (answer == "apple")
+    true: result = "PASS"
+call record
+
+answer = ask_user("Type nothing: this question gives up after 5 seconds.", 5)
+name = "ask_user with a time limit gives an empty text"
+result = "FAIL"
+if (answer == "")
+    true: result = "PASS"
+call record
+
+pause()
+name = "pause waits until you press Enter"
+result = "PASS"
+call record
+
+to_user("SCREEN-TEST-ONE: this line is from to_user.")
+to_history("SCREEN-TEST-TWO: this line is from to_history.")
+name = "to_user and to_history show on screen"
+question = "Did you see both SCREEN-TEST lines above?"
+call confirm
 
 tts_output("on")
-// Timer, lights, and basic facts check
-to_ai("Set a timer for 30 seconds and when the timer goes off, blink any light.")
+to_history("This sentence is spoken aloud when speech is on.")
+name = "tts_output turns speech on"
+question = "Did you hear that sentence spoken aloud?"
+call confirm
+tts_output("off")
+end sub
 
-to_ai("turn all the lights back on.")
 
-to_ai("show the numbers 1 through 10")
+// ---- 3: the model's answers ----------------------------------------------
+sub test_ai
+to_history("Test 3: the model's answers. A failure here may be the model, not the language.")
 
-to_ai("what time is it?")
-wait_for_result()
-
-to_ai("what is the opposite of up?")
-
-// Branch on the model's own answer: to_ai keeps the reply in a variable, and
-// `is` judges that text on its own - it never sees the question, so the question
-// is put in front of the answer first. (Judged bare, a reply of just "4" was not
-// recognised as the right answer.) Only the matching branch runs.
 answer = to_ai("what is 2 + 2?")
 said = "Asked what 2 + 2 is, the answer was: " + answer
+name = "x = to_ai keeps the reply (2 + 2)"
+result = "FAIL"
 if (said is "the answer is 4")
-    true: to_user("CHECK PASSED: the math answer was correct.")
-    false: to_user("CHECK FAILED: the math answer was wrong.")
-    maybe: to_user("CHECK UNSURE: could not tell whether the math answer was right.")
+    true: result = "PASS"
+    maybe: result = "UNSURE"
+call record
 
-// Web search, then wrap up
-to_ai("what is the weather like in New York City right now?")
-to_ai("how many eggs are in a dozon eggs.")
-to_user("wait")
-pause()
-tts_output("off")
-to_ai("Announce the system test is complete.")
+to_ai("Remember this: the secret word is teacup.")
+answer = ask_ai("What is the secret word? Reply with that one word only.")
+said = "Asked for the secret word, the answer was: " + answer
+name = "ask_ai sees the history"
+result = "FAIL"
+if (said is "the answer is teacup")
+    true: result = "PASS"
+    maybe: result = "UNSURE"
+call record
+
+answer = ask_ai("Reply with exactly one word: banana")
+said = "Asked to reply with the word banana, the answer was: " + answer
+name = "x = ask_ai returns the reply"
+result = "FAIL"
+if (said is "the answer is the word banana")
+    true: result = "PASS"
+    maybe: result = "UNSURE"
+call record
+
+answer = to_ai("Which fruit, if any, has come up in our talk so far? Answer with its name, or the word none.")
+said = "Asked which fruit had come up in the talk, the answer was: " + answer
+name = "ask_ai leaves nothing in the history"
+result = "FAIL"
+if (said is "the answer says none, or names no fruit")
+    true: result = "PASS"
+    maybe: result = "UNSURE"
+call record
+
+said = "A person is asked: are you there? They answer: \"yes, I am here\""
+name = "is gives true for a clear yes"
+result = "FAIL"
+if (said is "the person says they are here")
+    true: result = "PASS"
+    maybe: result = "UNSURE"
+call record
+
+said = "A person is asked: are you there? They answer: \"no, go away\""
+name = "is gives false for a clear no"
+result = "FAIL"
+if (said is "the person says they are here")
+    false: result = "PASS"
+    maybe: result = "UNSURE"
+call record
+
+said = "A person is asked: are you there? They answer: \"purple elephant window\""
+name = "is does not give true for nonsense"
+result = "PASS"
+if (said is "the person says they are here")
+    true: result = "FAIL"
+call record
+end sub
+
+
+// ---- 4: memory -----------------------------------------------------------
+sub test_memory
+to_history("Test 4: memory. The model asks you for a dog's name, and has to remember what you answer.")
+
+to_ai("Ask the user for the name of a dog.")
+dog = ask_user("Your answer:")
+dogs_name = to_ai("get the dogs name out of '" + dog + "'. Reply with only the name.")
+said = "A person described their dog as: \"" + dog + "\". The name taken out of that was: " + dogs_name
+name = "to_ai picks the name out of your answer"
+result = "FAIL"
+if (said is "the name taken out is the dog's own name, without extra words")
+    true: result = "PASS"
+    maybe: result = "UNSURE"
+call record
+
+recall = to_ai("What is the name of the dog I told you about? Reply with only the name.")
+said = "The dog was described as: \"" + dog + "\". Later the dog's name was asked for again and the answer was: " + recall
+name = "the model remembers the dog's name"
+result = "FAIL"
+if (said is "the answer is the name of the dog that was described")
+    true: result = "PASS"
+    maybe: result = "UNSURE"
+call record
+end sub
+
+
+// ---- 5: run another task -------------------------------------------------
+sub test_run
+to_history("Test 5: run() starts another task and carries on afterwards. It runs the print test, which ends with a pause: press Enter there.")
+run("print test")
+name = "run() runs another task and comes back"
+question = "Did the print test lines show, ending with 'Print test complete.'?"
+call confirm
+end sub
+
+
+// ---- 6: real tools -------------------------------------------------------
+sub test_tools
+to_history("Test 6: real tools. This switches your real lights off and on again.")
+
+to_ai("Turn off all the lights.")
+answer = to_ai("Check the lights now. Are they all off? Say yes or no, and name any that are still on.")
+said = "Asked whether all the lights are off, the answer was: " + answer
+name = "lights: off, then checked"
+result = "FAIL"
+if (said is "the answer says all the lights are off")
+    true: result = "PASS"
+    maybe: result = "UNSURE"
+call record
+
+to_ai("Turn all the lights back on.")
+answer = to_ai("Check the lights now. Are they all on? Say yes or no, and name any that are still off.")
+said = "Asked whether all the lights are on, the answer was: " + answer
+name = "lights: on, then checked"
+result = "FAIL"
+if (said is "the answer says all the lights are on")
+    true: result = "PASS"
+    maybe: result = "UNSURE"
+call record
+
+answer = to_ai("What is the weather like in New York City right now? Use your weather tool.")
+said = "Asked for the weather in New York City, the answer was: " + answer
+name = "weather tool"
+result = "FAIL"
+if (said is "the answer gives a temperature or the conditions in New York City")
+    true: result = "PASS"
+    maybe: result = "UNSURE"
+call record
+
+to_ai("Set a timer for 10 seconds, and when it goes off, blink any light.")
+name = "timer tool blinks a light"
+question = "Wait about 10 seconds. Did a light blink?"
+call confirm
+end sub

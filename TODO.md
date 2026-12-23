@@ -5435,3 +5435,18 @@ comments, text in `"quotes"` joined with `+`, every variable a string, numbers o
   A script without `LANGUAGE: 2` now stops at its first line with "... is written in the old task language, which is no longer supported ...". The states WAIT_ASK / EXECUTE_IF / WAIT_IF_RESPONSE
   are still in the enum but are never entered. The runner's RUN_TASK branch reads `variables.run_name` only.
 - Not done: removing the `#if 0` code altogether (kept deliberately), and the `EXECUTE_IF` / `is_question` leftovers inside `command_execute_command()` (harmless, never true now).
+
+## 2026-12-23 - task language: quieter script output, a menu-driven system test
+
+- **Code (`tools_task_script.cpp`):** the script's own `INPUT:` echo (in `command_execute_command()`) is switched off under `#if 0`, so `echo_input()` no longer has a visible effect. `ask_user("text")`
+  now prints its text as plain text; the `REQUEST:` label and the dashed line are gone (the old line is kept under `#if 0`). The question is still recorded in the history as an assistant message.
+  Reason: the script's own lines came out in the AI's colour and read as the AI speaking, so one question showed up two or three times.
+- **`sample_scripts/system_test.task` rewritten:** a menu of checks (flow control and files with no model, asking the user, to_ai / ask_ai / the `is` judge, memory, `run()`, real tools). Each check
+  announces itself with `to_history` and is recorded as PASS / FAIL / UNSURE in a tally and in `results.txt` in the task's files folder. `DELAY_TOOL_RETURNS: false`. The menu gives up after
+  2 minutes without an answer and ends the script. Runs on a scratch setup: no-model group 8 of 8, model groups 9 of 9 on qwen3:8b. Not run for real yet: menu `a`, option 5 (`run`), option 6 (hue lights,
+  weather, timer; the first `x = to_ai(...)` over a real tool call), and the speech check (background tasks may have no speech output).
+- **Found:** a `PURPOSE` that talks about "checks" made the model answer `what is 2 + 2?` with `**Check:** Is the answer "4"?`, and the judge still passed it. The `PURPOSE` of a test script has to read like
+  an ordinary assistant.
+- **Ideas, not started:** `ask_user()` with no text (the question comes from a preceding `to_ai`); a "script voice" (`direct("...")`, a marked `[SCRIPT]` user turn) and a colour for it; a remote tool
+  that lets outside programs (Claude Code) ask olli to announce something or blink a light, one-way, with a shared secret and a fixed list of allowed requests.
+

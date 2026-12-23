@@ -1,0 +1,70 @@
+#!/bin/bash
+# olli_say - send olli a plain-words message through the outside_ai door.
+#
+#   olli_say --profile ron "the build finished"
+#   olli_say --profile ron --status
+#
+# The key is read from the profile folder (outside_ai_key_<caller>.txt, made by
+# `outside_ai --profile NAME --new-caller CALLER`) and sent in a header taken from a file descriptor, so it never
+# shows up in the process list. Exit status 0 only if olli's door accepted the message (or had just heard the
+# same one); the door's own answer is printed.
+
+caller="${OLLI_SAY_CALLER:-claude-code}"
+profile="${OLLI_SAY_PROFILE:-}"
+port="${OLLI_SAY_PORT:-47604}"
+dir="${OLLI_SAY_DIR:-}"
+status_only=0
+text=""
+
+usage() {
+    echo "Usage: olli_say [--profile NAME] [--caller NAME] [--port N] [--dir PATH] [--status] \"text\""
+    echo "  Defaults come from OLLI_SAY_PROFILE, OLLI_SAY_CALLER (claude-code), OLLI_SAY_PORT (47604), OLLI_SAY_DIR."
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --profile) profile="$2"; shift 2 ;;
+        --caller)  caller="$2"; shift 2 ;;
+        --port)    port="$2"; shift 2 ;;
+        --dir)     dir="$2"; shift 2 ;;
+        --status)  status_only=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *)         text="$1"; shift ;;
+    esac
+done
+
+if [ -z "$dir" ]; then
+    if [ -z "$profile" ]; then
+        echo "olli_say: say which profile with --profile NAME (or OLLI_SAY_PROFILE)." >&2
+        exit 2
+    fi
+    dir="$HOME/olli_files_$profile"
+fi
+key_file="$dir/outside_ai_key_$caller.txt"
+if [ ! -r "$key_file" ]; then
+    echo "olli_say: cannot read the key file $key_file" >&2
+    echo "          make one with: outside_ai --profile NAME --new-caller $caller" >&2
+    exit 2
+fi
+if [ "$status_only" -eq 0 ] && [ -z "$text" ]; then
+    usage >&2
+    exit 2
+fi
+
+key_header() { printf 'X-Olli-Key: %s\n' "$(tr -d '\r\n ' < "$key_file")"; }
+body_file="$(mktemp)"
+trap 'rm -f "$body_file"' EXIT
+
+if [ "$status_only" -eq 1 ]; then
+    code=$(curl -sS -m 10 -o "$body_file" -w '%{http_code}' -H @<(key_header) "http://127.0.0.1:$port/status")
+else
+    code=$(curl -sS -m 10 -o "$body_file" -w '%{http_code}' -H @<(key_header) -H 'Content-Type: text/plain' --data-binary "$text" "http://127.0.0.1:$port/say")
+fi
+curl_status=$?
+if [ $curl_status -ne 0 ]; then
+    echo "olli_say: could not reach the door on 127.0.0.1:$port (is outside_ai running?)" >&2
+    exit 1
+fi
+
+cat "$body_file"; echo
+[ "$code" = "200" ]

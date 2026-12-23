@@ -1,6 +1,8 @@
 # Outside AI door (design) - 2026-12-23
 
-**Status: design only. Nothing is built.** Outside programs (Claude Code first) tell olli what they
+**Status: stage 1 is built (`tools/outside_ai/`), tested against a stub olli, and tried on the real olli on 2026-12-23:
+"blink the lights" made olli call `set_hue_light` itself, "say a random Shakespeare line" was quoted, and olli stayed
+responsive (one short run). The `input` fallback and stage 2 are not built, and the fallback was not needed.** Outside programs (Claude Code first) tell olli what they
 want in plain words, through a small remote tool. Nothing bespoke on the wire: the tool forwards the
 text, olli's own model decides what to do with it, using all its tools and the conversation.
 
@@ -13,8 +15,8 @@ text, olli's own model decides what to do with it, using all its tools and the c
 A new remote tool, `tools/outside_ai/`, built from `tools/template/`. It dials olli like `hue` and
 `mail`, and listens on its own loopback port for callers. The web interface is not used.
 
-One call: `POST /say`, JSON `{"text": "blink the lights"}`, header `X-Olli-Key`. The tool sends olli one
-message-only event:
+One call: `POST /say`, JSON `{"text": "blink the lights"}` (or the plain text as the body), header
+`X-Olli-Key`; plus a read-only `GET /status`. The tool sends olli one message-only event:
 
 ```json
 {"type": "event", "message": "Message from claude-code (a program, not the user): blink the lights", "origin_id": "no_origin_call"}
@@ -69,10 +71,12 @@ its own design pass after stage 1 has been used for a while.
 ## Config, keys, safety
 
 `~/olli_files_<name>/outside_ai.json`, found through olli's `identity` message (like the mcp_bridge:
-every call gets `503` until olli names a profile). Nothing is allowed until a caller is added.
+every call gets `503` until olli names a profile). Nothing is allowed until a caller is added, with
+`outside_ai --profile NAME --new-caller NAME` (makes the key file and the config entry). The port is a
+command-line option (`--port`, default 47604), not a config field.
 
 ```json
-{ "port": 47604, "max_text": 300,
+{ "max_text": 300,
   "callers": { "claude-code": { "key_file": "outside_ai_key_claude-code.txt", "max_per_minute": 6 } } }
 ```
 
@@ -82,13 +86,14 @@ every call gets `503` until olli names a profile). Nothing is allowed until a ca
   what olli can do, as with the web page today. The text is one line, control characters removed,
   length-capped, and labelled as from a program; that reduces but cannot remove the risk of text that
   tries to instruct the model. The key, the rate limit and the log are the limits.
-- The same message from the same caller within 30 s is dropped. Every call, accepted or refused, adds
+- The same message from the same caller within 30 s is dropped (every message of the last 30 s is
+  remembered, so two messages taking turns can't get around it). Every call, accepted or refused, adds
   a line to `outside_ai_log.txt` (time, caller, result, first 80 characters; never the key).
 
 ## Using it from Claude Code
 
 `tools/outside_ai/olli_say` - a short shell script around `curl` that reads the key file:
-`olli_say "the build finished"`. A Claude Code `Stop` hook could call it when a task ends; that is a
+`olli_say --profile ron "the build finished"` (or set `OLLI_SAY_PROFILE`). A Claude Code `Stop` hook could call it when a task ends; that is a
 settings change to make together.
 
 ## Testing

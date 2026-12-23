@@ -5450,3 +5450,23 @@ comments, text in `"quotes"` joined with `+`, every variable a string, numbers o
 - **Ideas, not started:** `ask_user()` with no text (the question comes from a preceding `to_ai`); a "script voice" (`direct("...")`, a marked `[SCRIPT]` user turn) and a colour for it; a remote tool
   that lets outside programs (Claude Code) ask olli to announce something or blink a light, one-way, with a shared secret and a fixed list of allowed requests.
 
+## 2026-12-23 - outside AI door, stage 1 built (uncommitted)
+
+- `tools/outside_ai/` (outside_ai.cpp, olli_say, README, tests/): loopback HTTP on 47604 (one select() loop, hand-written reader, no new library), keyed per caller, rate limits, 30 s repeat
+  drop, audit log, profile learned from olli's identity. Sends one message-only `event`; no olli code changed. It registers one read-only tool, `get_outside_requests` (also gives it a lock name
+  of its own - an empty tool list would share "unknown" with other tools). `--new-caller` makes the key file and config entry.
+- Tested against a stub olli on scratch ports (tests/test_outside_ai.py, 31 checks). The test found a real flaw: the repeat check only remembered a caller's previous message, so two messages
+  taking turns got past it; it now remembers the last 30 s.
+- **Live test, done 2026-12-23 (ron, Gemini):** "blink the lights" -> olli called `set_hue_light {alert: select, light_id: all}` itself (bridge: success) and said so; "say a random Shakespeare
+  line" was quoted; "who sent those messages?" made olli call `get_outside_requests`; no freeze. Plain narration is enough for these, so the `input` fallback (OUTSIDE_AI.md) was not needed. Only three
+  messages, so not a reliability measurement. Still open: holding outside messages while the user is away; stage 2 (olli answers back); a Claude Code `Stop` hook to announce a finished task.
+
+## 2026-12-23 - second-guess review never saw the request (one-line fix)
+
+- After "who sent those message?" the review marked olli's reply `needs_correction: true` ten times in a row (each follow-up only called a read tool), ending at `chain limit (10) reached`: about 20
+  extra Gemini requests in ~90 s, and ten junk tool calls committed to the saved conversation. The review's model said it was hallucinating.
+- **Cause (read from the code, not observed):** `run_second_guess()` (`sidetrack.cpp`) copies the last turn into the review instance starting at `last_user + 1`, one past the user's message, although its comment says
+  "(and including)" it. The older loop (before 1c42051) also started just after the user message, so this dates from the 2026-09-16 context fix. The reviewer saw tool calls and a reply with no request.
+- **Fix:** `start = last_user` (the message is included). Not proven to stop the chains: three ordinary turns reviewed once each afterwards, but they were not the failing kind. To check: type a question that
+  needs a tool and a reply (e.g. "who sent those messages?") and see whether its review ends in one round. `tools.cpp` (~lines 828 and 959) also uses `last_real_user_message`; not looked at.
+

@@ -6,6 +6,8 @@
 
 #include "ai_root.h"
 #include "stringthings.h"
+#include "tts_google.h"
+#include "tts_piper.h"
 #include "tool_worker.h"
 
 #include <fcntl.h>
@@ -996,7 +998,21 @@ void IO_WORKER_CLASS::thread_main()
     // startup and TextToSpeech's own worker-thread startup both happen
     // here as a result, on this background thread rather than blocking
     // whoever calls thread_start().
-    tts = std::make_unique<TextToSpeech>();
+    // The one place a voice engine is chosen. Everything else only sees a SpeechEngine. The local espeak-ng voice is
+    // always at the bottom. A profile with tts_piper.json ("engine": "piper") puts the Piper voice on top of it, and a
+    // profile with tts_google.json ("engine": "google") puts the Google voice on top of that - each speaks what the one
+    // below it is asked to when it cannot (see tts_piper.h, tts_google.h). Without those files nothing changes.
+    {
+        std::unique_ptr<SpeechEngine> voice = std::make_unique<TextToSpeech>();
+        if (!audio_settings_path_profile.empty())
+        {
+            if (PiperSpeech::wanted(audio_settings_path_profile))
+                voice = std::make_unique<PiperSpeech>(audio_settings_path_profile, audio_settings_path, std::move(voice));
+            if (GoogleSpeech::wanted(audio_settings_path_profile))
+                voice = std::make_unique<GoogleSpeech>(audio_settings_path_profile, std::move(voice));
+        }
+        tts = std::move(voice);
+    }
 
     Voca::Callbacks callbacks;
 

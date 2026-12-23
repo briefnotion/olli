@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include "speech_engine.h"
 #include "threading.h"
 #include "user_io.h" // KEYBOARD_INPUT, OUTPUT_CLASS, COMMS (via comms.h)
 #include "web_server.h" // WEB_SERVER_CLASS
@@ -49,10 +50,10 @@ struct VOCA_EVENT {
 // Only ever declared as IO_WORKER_CLASS's own private `tts` member below -
 // nothing outside this file touches TextToSpeech directly (see
 // IO_WORKER_CLASS::speak()/stop_speaking()).
-class TextToSpeech {
+class TextToSpeech : public SpeechEngine {
 public:
     explicit TextToSpeech(std::string voice = "en-us", int wordsPerMinute = 170);
-    ~TextToSpeech();
+    ~TextToSpeech() override;
 
     TextToSpeech(const TextToSpeech&) = delete;
     TextToSpeech& operator=(const TextToSpeech&) = delete;
@@ -64,14 +65,14 @@ public:
     // If nothing is currently speaking, playback starts right away. If something is
     // already speaking, this text is appended and plays after everything queued ahead
     // of it. Does not interrupt speech already in progress - call stop() for that.
-    void speakAsync(const std::string& text);
+    void speakAsync(const std::string& text) override;
 
     // Interrupts speech currently playing and clears anything queued via speakAsync().
     // If called while text is still being synthesized (before playback starts), that
     // utterance is dropped once synthesis finishes rather than being played.
-    void stop();
+    void stop() override;
 
-    bool isSpeaking() const;
+    bool isSpeaking() const override;
 
     void setVoice(const std::string& voice);
     void setSpeed(int wordsPerMinute);
@@ -404,7 +405,7 @@ class IO_WORKER_CLASS
         // - see thread_main()'s own comment. speak()/stop_speaking()/
         // adjust_audio_files()/popVocaEvent() all no-op safely on null,
         // same as any other not-yet-available audio path.
-        std::unique_ptr<TextToSpeech> tts;
+        std::unique_ptr<SpeechEngine> tts; // espeak-ng, or Piper / Google stacked on top of it - see thread_main()
         bool tts_was_speaking = false; // last-seen isSpeaking(), to detect start/stop transitions
 
         std::unique_ptr<Voca> voca;
@@ -479,6 +480,10 @@ class IO_WORKER_CLASS
         // tts/voca itself. See thread_main()'s own comment for why that's
         // deferred to its own RUN window instead.
         void create(const std::filesystem::path& audio_shared_path);
+
+        // The profile folder (main.cpp sets it before thread_start()). The Piper and Google voices read tts_piper.json,
+        // tts_google.json and gemini_key.txt from here; empty means the local voice only.
+        std::filesystem::path audio_settings_path_profile;
 
         // Queues text to be spoken (see TextToSpeech::speakAsync). This and
         // stop_speaking() below are the only way anything outside this file

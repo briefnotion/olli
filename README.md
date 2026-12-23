@@ -27,8 +27,10 @@ happen directly in-process, no sockets, files, or second process involved:
 
 - **Listening** goes through `Voca`, an offline wake-word + speech-to-text
   engine (whisper.cpp) running on its own capture and transcription threads.
-- **Speaking** goes through `TextToSpeech`, which shells out to `espeak-ng`
-  for synthesis and `aplay` for playback on a background thread.
+- **Speaking** goes through a `SpeechEngine` (`speech_engine.h`). The default
+  engine is `TextToSpeech`, which shells out to `espeak-ng` for synthesis and
+  `aplay` for playback on a background thread. A profile can switch to the
+  Google voice instead - see "The Google voice" below.
 
 Both classes are declared and defined entirely inside `io_worker.h`/`.cpp`
 now (moved there 2026-08-28 - there used to be a separate `AUDIO_CONTROL_CLASS`
@@ -71,6 +73,57 @@ symbol by symbol:
 `TextToSpeech` must go through `tts_filter()` first. The pitch/rate/pause
 values are named constants (`kTtsBoldOpen` etc.) at the top of the TTS
 section in `stringthings.cpp`.
+
+### The Google voice (optional, per profile)
+
+`tts_google.{h,cpp}` is a second `SpeechEngine`, fully separate from the rest of olli. It sends each sentence to
+Gemini's text-to-speech and plays the answer with `aplay`; the local `espeak-ng` voice is its backup. It is on only
+when the profile folder has a `tts_google.json` that says `"engine": "google"` - delete the file (or change the word)
+and olli speaks with `espeak-ng` as before. The engine is chosen in one place, `IO_WORKER_CLASS::thread_main()`;
+it is read once at startup, so changing the file needs an olli restart.
+
+```json
+{ "engine": "google", "voice": "Charon", "model": "gemini-3.8-flash-tts" }
+```
+
+Every key is optional (the values above are the defaults; others: `style` (empty - see below), `timeout_seconds` 20, `blocked_seconds` 60,
+`flush_ms` 1200, `max_chars` 350, `player`, `base_url`). It uses the same key as the Gemini chat
+(`gemini_key.txt`, or `$GEMINI_API_KEY`), and it works whichever chat backend is in use - the text olli speaks goes
+to Google. Gemini's voice takes plain text, so the SSML tags from `tts_filter()` are removed for it (the local voice
+keeps them). The tone comes from the `voice` you pick: the model has no separate style field, and any instruction put
+in front of the text (the optional `style` setting) is read aloud, so it is empty by default. Sentences are fetched one ahead of the one playing, so only the first sentence has a visible delay
+(about 2 s with the default model). If a request fails (no key, no network, an error answer, a timeout) that
+sentence goes to the voice below it, and Google is not tried again for `blocked_seconds` - or, when Google answers 429 (quota used up), until the time Google names, up to a day; failures are written to
+`tts_google_log.txt` in the profile folder, not to the screen. Stopping speech (interrupt) cancels the request in
+flight. Test: `source/tests/tts_google_test.sh` (stub server, no real call).
+
+**Limit seen on 2026-12-23:** the free tier of `gemini-3.8-flash-tts` allows 10 requests per day per project (about ten
+sentences); the chat model's allowance is separate. Paid use needs billing on the Google project (prices on Google's pricing page).
+
+### The Piper voice (optional, per profile; runs on this computer)
+
+`tts_piper.{h,cpp}` is a third `SpeechEngine`: Piper, an offline neural voice (much more natural than `espeak-ng`, less
+expressive than Google's, no limits, no network). Each sentence is turned into a WAV file by `python -m piper` and played
+with `aplay`; the sentence-by-sentence machinery it shares with the Google voice is `SentenceSpeech` in `tts_sentences.{h,cpp}`.
+Install it once with `build/install_piper.sh` (piper-tts 1.9.2 by The Home Assistant Authors, GPL-3.0, plus the voice
+`en_GB-alan-medium`, about 300 MB, all in `~/olli_files/models/piper` - the one folder new profiles do not copy). Turn it
+on per profile with `tts_piper.json`:
+
+```json
+{ "engine": "piper", "voice": "en_GB-alan-medium" }
+```
+
+Other keys (all optional): `length_scale` (1.0; above = slower), `piper_dir`, `timeout_seconds` 30, `blocked_seconds` 60,
+`flush_ms`, `max_chars`, `player`. Another voice: `build/install_piper.sh <folder> en_US-ryan-high`, then use its name as
+`"voice"`. Piper takes plain text, so the SSML pauses and emphasis are removed for it. The first sentence has about 1-2 s of
+delay (most of it Piper loading the voice); the next sentence is made while one plays. If Piper fails or is not installed,
+`espeak-ng` speaks and Piper rests for `blocked_seconds`; failures are written to `tts_piper_log.txt` in the profile folder.
+Test: `source/tests/tts_piper_test.sh` (a fake piper script, nothing installed).
+
+**Which voice is used.** The engines stack: `espeak-ng` is always at the bottom; a `tts_piper.json` puts Piper on top of it; a
+`tts_google.json` puts Google on top of that. With both files the order is Google, then Piper, then `espeak-ng` - when
+Google's quota runs out the Piper voice takes over. Chosen once at start-up in `IO_WORKER_CLASS::thread_main()`; changing a file
+needs an olli restart. To use one engine only, rename the other's file (e.g. `tts_google.json.off`).
 
 Because speech is streamed in chunks, a link or code block can arrive split
 across two of them. `tts_hold_point()` finds an unfinished construct at the
@@ -385,6 +438,10 @@ source/
 ├── helper_olli.{h,cpp}        Settings (profile loading/saving).
 ├── user_io.{h,cpp}            KEYBOARD_INPUT (raw-mode input) and OUTPUT_CLASS (all screen output) -
 │                               both owned exclusively by IO_WORKER_CLASS, not CLASS_SYSTEM.
+├── speech_engine.h             SpeechEngine - the small interface io_worker needs from a voice
+├── tts_sentences.{h,cpp}       SentenceSpeech - shared sentence-by-sentence engine + text helpers (tts_text)
+├── tts_google.{h,cpp}          GoogleSpeech - the optional Google voice (the voice below it is the backup)
+├── tts_piper.{h,cpp}           PiperSpeech - the optional local neural voice (Piper)
 ├── io_worker.{h,cpp}           IO_WORKER_CLASS: owns keyboard input, voice-event polling, screen
 │                               drawing, and TTS/STT (TextToSpeech/Voca, declared and defined
 │                               directly in this file - see How it works above) on its own

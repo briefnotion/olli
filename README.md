@@ -449,9 +449,10 @@ source/
 │                               audio_control.{h,cpp}/tts.{hpp,cpp}/voca.{hpp,cpp} are gone
 │                               (2026-08-28) - folded in here entirely.
 ├── protected_slots.h           Where the protected history slots (-1 persona, -2 about the user, -3 subcon
-│                               note, -4 goal, -5 status, -6 recap) go: levels are IDs, in order, any may be missing.
+│                               note, -4 goal, -5 status, -6 recap, -7 remember list) go: levels are IDs, in order, any may be missing.
 ├── memory_inserts.h            The prompts and pure logic for slots -4/-5/-6 (tested on its own).
 ├── subcon_note.h              Pure parsing of subcon's peek answer + the -3 nudge text (tested on its own).
+├── remember_list.h             Pure parsing of subcon's get_remember_list answer + the -7 slot text (tested on its own).
 ├── health.{h,cpp}              HEALTH_CLASS: a quiet background thread that writes olli's own status
 │                               (crashes on record, memory, threads, disk, what needs attention) to
 │                               collection/Olli_Health/status.txt + events.txt once a minute. Isolated
@@ -509,7 +510,7 @@ Chat history is one ordered list. Entry 0 is the persona (consolidation level
 `-1`); any message with a negative level is protected: never consolidated and
 kept through the idle context clear. Each negative level is a reserved slot
 with its own ID: `-1` is the persona, `-2` what Olli knows about you, `-3`
-subcon's quick note, `-4` to `-6` the memory inserts (both below). The level is an ID, not a position: the slots sit
+subcon's quick note, `-4` to `-6` the memory inserts, `-7` the remember list (all below). The level is an ID, not a position: the slots sit
 together at the top of the history in the order -1, -2, -3 ..., but any of them may
 be missing (with no `-2` yet, a `-3` simply follows the `-1`, and a `-2` added
 later goes in front of it), and one can be removed on its own
@@ -553,6 +554,29 @@ activity (second-guess does not re-review, the about-the-user wait does not
 restart). Nothing is spoken when the slot changes; it only rides along with the
 next request. Ollama re-reads the conversation after a change at the top of the
 prompt, so the first reply after a change can be slower (Gemini is unaffected).
+
+### The remember list (history slot -7)
+
+A short list of things worth keeping in mind about you - dates and reminders coming up, your
+preferences, projects you are working on - carried in slot `-7` so Olli does not have to
+learn them again. Subcon keeps the list; Olli only carries it. It is background for the model
+("not instructions: bring an item up only when it is relevant"), and it survives the idle
+context clear like the other slots.
+
+The list is a plain text file you can read and edit: `<profile folder>/subcon/remember_list.txt`,
+one item per line. A line starting with `!` is yours - subcon never changes or removes it.
+Other lines are subcon's: `reminder | until 2026-12-30 | Dentist Thursday 2 pm`, `preference | Likes cyan`,
+or just text. A dated line goes the day after its date; the list holds 12 lines and the oldest of
+subcon's own go first. How subcon fills it (the saved reminders, and your own words in the chat log
+checked against a quote) is in [`tools/subcon/README.md`](tools/subcon/README.md).
+
+How: `run_remember_list()` (`sidetrack.cpp`) is a stage machine like the -3 routine. One minute after
+the chat last changed it calls subcon's `get_remember_list` tool through the tool worker, builds the slot
+text in code from the items (`remember_list.h`, tested in `tests/remember_list_test.cpp`), and parks;
+30 minutes later it asks again, so a hand edit of the file arrives within half an hour. Differences from
+-3: a subcon that is not connected leaves the slot as it is (the list is still true while subcon
+restarts), an unreadable answer changes nothing, and an empty list removes the slot. The model can
+also call `get_remember_list` itself when you ask what it is keeping in mind about you.
 
 ### Memory inserts (history slots -4, -5, -6)
 

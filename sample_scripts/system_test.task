@@ -254,7 +254,7 @@ if (said is "the answer is 4")
     maybe: result = "UNSURE"
 call record
 
-to_ai("Remember this: the secret word is teacup.")
+to_ai("For this test only: the secret word is teacup. Do not save it anywhere, just say OK.")
 answer = ask_ai("What is the secret word? Reply with that one word only.")
 said = "Asked for the secret word, the answer was: " + answer
 name = "ask_ai sees the history"

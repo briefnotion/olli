@@ -32,6 +32,7 @@
 
 #include "job_worker.hpp"
 #include "reasoner.hpp"
+#include "remember_driver.hpp"
 #include "tool_server.hpp"
 
 #include <algorithm>
@@ -69,6 +70,11 @@ namespace {
     struct SUBCON_SETTINGS {
         REASONER_CONFIG reasoner;
         int call_timeout_seconds = 30; // how long a connected tool may take to answer a call
+        // The remember list (remember_driver.hpp). Keys in subcon_settings.json: "remember_list" (false switches it off),
+        // "remember_interval_minutes", "remember_user_label" (how chat_log.txt names the user, default from the profile name).
+        bool remember_enabled = true;
+        int remember_interval_minutes = 180;
+        std::string remember_user_label;
     };
 
     SUBCON_SETTINGS load_settings(const fs::path& profile_dir, const std::function<void(const std::string&)>& say)
@@ -105,6 +111,9 @@ namespace {
             s.reasoner.max_tool_rounds = j.value("max_tool_rounds", s.reasoner.max_tool_rounds);
             s.reasoner.rethink_seconds = j.value("rethink_seconds", s.reasoner.rethink_seconds);
             s.call_timeout_seconds = j.value("call_timeout_seconds", s.call_timeout_seconds);
+            s.remember_enabled = j.value("remember_list", s.remember_enabled);
+            s.remember_interval_minutes = std::max(10, j.value("remember_interval_minutes", s.remember_interval_minutes));
+            s.remember_user_label = j.value("remember_user_label", s.remember_user_label);
         } catch (const std::exception& e) {
             say(std::string("couldn't read ") + path.filename().string() + " (" + e.what() + ") - using defaults");
         }
@@ -362,6 +371,15 @@ namespace {
                     {"parameters", {{"type", "object"}, {"properties", json::object()}, {"required", json::array()}}}
                 },
                 {
+                    {"name", "get_remember_list"},
+                    {"description", "The short list of things you are keeping in mind about the user: dates and reminders coming up, their "
+                                     "preferences, projects they are working on. Subcon keeps it up to date from what the user says and saves. The "
+                                     "list is already in your notes at the top of the conversation, so you do NOT need this tool to use it. Call it "
+                                     "only when the user asks what you are remembering or keeping in mind about them, or what is on your remember "
+                                     "list. It changes nothing and answers instantly."},
+                    {"parameters", {{"type", "object"}, {"properties", json::object()}, {"required", json::array()}}}
+                },
+                {
                     {"name", "list_subcon_tasks"},
                     {"description", "What your subconscious is set up to keep an eye on for the user, and how it is going: each background task "
                                      "with what it checks, how often it may run, when it last ran, and whether it is waiting for a tool that is not "
@@ -427,6 +445,7 @@ int main(int argc, char* argv[])
 
     JOB_WORKER worker(wake_pipe[1]);
     SUBCON_REASONER reasoner(server, worker, [&](const std::string& line, bool file_only) { logger.write(line, file_only); }, REASONER_CONFIG{});
+    SUBCON_REMEMBER remember(worker, [&](const std::string& line, bool file_only) { logger.write(line, file_only); });
     OLLI_LINK link(opt.host, host_addr, make_register_message(), opt.olli_port);
 
     // ---- profile handling ----
@@ -477,6 +496,14 @@ int main(int argc, char* argv[])
 
         reasoner.set_config(config);
         reasoner.load_state(state_dir);
+
+        REMEMBER_CONFIG remember_config;
+        remember_config.ollama = config.ollama;   // the same model, host and port the think cycle uses
+        remember_config.enabled = settings.remember_enabled;
+        remember_config.interval_minutes = settings.remember_interval_minutes;
+        remember_config.user_label = settings.remember_user_label;
+        remember.set_config(remember_config);
+        remember.load(profile_dir, state_dir, static_cast<int64_t>(std::time(nullptr)));
         active_profile_dir = profile_dir;
         profile_active = true;
         reasoner.probe_presence_if_unknown();
@@ -540,6 +567,12 @@ int main(int argc, char* argv[])
                 link.send_result(call_id, peek,
                                  "This is only a short preview of what is waiting - nothing has been told to the user yet. Mention it briefly, "
                                  "exactly as given, and if they want to hear it, call get_subcon_notes. Do not add or guess at anything.");
+            } else if (name == "get_remember_list") {
+                // Read fresh from remember_list.txt on every call. Before the profile is known there is no file: an empty list.
+                const std::string list = remember.loaded() ? remember.tool_answer(static_cast<int64_t>(std::time(nullptr))) : std::string("{\"count\":0,\"items\":[]}");
+                link.send_result(call_id, list,
+                                 "Tell the user these in your own voice, in plain sentences. Only mention what is listed; do not add or guess at "
+                                 "anything. If the list is empty, say you are not keeping anything in mind yet.");
             } else if (name == "list_subcon_tasks") {
                 if (!reasoner.state_loaded()) {
                     link.send_result(call_id, "The background tasks are not loaded yet.");
@@ -627,8 +660,12 @@ int main(int argc, char* argv[])
 
             // --- the work ---
             JOB_RESULT job_result;
-            while (worker.take_result(job_result)) reasoner.on_job_result(job_result);
+            const int64_t loop_now = static_cast<int64_t>(std::time(nullptr));
+            while (worker.take_result(job_result)) {
+                if (!remember.on_job_result(job_result, loop_now)) reasoner.on_job_result(job_result);
+            }
             reasoner.tick();
+            remember.tick(loop_now, reasoner.idle());
 
             // --- display ---
             if (display) {

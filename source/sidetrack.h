@@ -130,6 +130,24 @@ class SIDETRACK_CLASS
         bool subcon_note_tool_state_known = false; // so the first state seen (offered or not) is logged, then every change
         bool subcon_note_tool_was_offered = false;
 
+        // The remember list (history slot -7) - see run_remember_list(), which lists the stages. Same shape as the -3 quick note:
+        // no chat instance of its own, it asks subcon's get_remember_list tool (through tool_worker) and builds the slot in code.
+        int remember_stage = 0;
+        size_t REMEMBER_PREVIOUS_HISTORY_SIZE = 0;
+        double REMEMBER_POLL_INTERVAL = 60.0 * 1000.0; // ms - wait after activity before asking subcon
+        double REMEMBER_CALL_TIMEOUT = 20.0;           // seconds
+        TIMED_IS_READY_SIMPLE REMEMBER_POLL_TIMER;
+        double REMEMBER_REPEAT_INTERVAL = 30.0 * 60.0 * 1000.0; // ms - parked at 100, check again after this long
+        TIMED_IS_READY_SIMPLE REMEMBER_REPEAT_TIMER;
+        bool remember_repeat_armed = false;
+        std::string remember_call_id;
+        std::chrono::steady_clock::time_point remember_call_started;
+        unsigned remember_call_counter = 0;
+        std::string remember_result;         // subcon's answer, between stage 3 and stage 4
+        std::string remember_installed_text; // what -7 says now ("" = unknown or none)
+        bool remember_tool_state_known = false;
+        bool remember_tool_was_offered = false;
+
         // Memory inserts - history slots -4 (possible goal) and -5 (how the user seems), see run_memory_inserts(), which lists
         // the stages. One routine with a list of sub-jobs (memory_inserts::jobs()) run one after another, each its own model
         // call in MEMORY_CHAT (created the first time it is needed, no tools, never streams, never saved). Own private COMMS.
@@ -164,6 +182,7 @@ class SIDETRACK_CLASS
         void run_clear_context(ai_root& main_instance);
         void run_about_user(ai_root& main_instance);
         void run_subcon_note(ai_root& main_instance, TOOL_WORKER_CLASS* tool_worker);
+        void run_remember_list(ai_root& main_instance, TOOL_WORKER_CLASS* tool_worker);
         void run_memory_inserts(ai_root& main_instance);
 
     public:

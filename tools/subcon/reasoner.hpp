@@ -81,6 +81,10 @@ class SUBCON_REASONER {
         void load_state(const std::filesystem::path& state_dir);
         bool state_loaded() const { return loaded; }
 
+        // True when no cycle is in progress and no job of the reasoner's is outstanding - the moment another user of the one
+        // JOB_WORKER (the remember list's driver) may start its own job without breaking a cycle half way.
+        bool idle() const { return stage == STAGE::IDLE && expected_job_id == 0 && slots.empty(); }
+
         // Advances the machine one step; cheap when nothing is due.
         void tick();
 

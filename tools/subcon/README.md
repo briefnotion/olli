@@ -48,6 +48,9 @@ it is now its own program, and it is both a **remote tool of olli** and a
   it once a minute to keep the history slot `-3` ("subcon quick note") in step; the facts reach
   the user only through `get_subcon_notes`. Tests: `tests/peek_test.cpp` (builder),
   `tests/test_peek_tool.py` (the real subcon against a fake olli).
+  A fifth tool, `get_remember_list` (added 2026-12-24), answers `{"count": 2, "items": ["reminder, until 2026-12-30: Dentist", ...]}`
+  from `<profile folder>/subcon/remember_list.txt`, read fresh on every call (a hand edit shows at once). Olli's
+  `run_remember_list()` keeps history slot `-7` in step with it; see "The remember list" below.
 - **As a server for tools**: listens on 127.0.0.1:47603 and speaks olli's own
   protocol ([`../PROTOCOL.md`](../PROTOCOL.md), "Two servers"). The other
   tools register their tools with it, and subcon calls them during think
@@ -194,6 +197,52 @@ names; nothing needed adding.
 Since 2026-11-21 the allowlist also has three of the MCP bridge's file tools - `mcp_files_read_text_file`, `mcp_files_list_directory`,
 `mcp_files_list_allowed_directories` - by name (not "every `mcp_` tool": a write tool someone later allows in the bridge for olli must not reach
 this background model). They read the profile's `collection/` folder, where olli writes its own health report (`collection/Olli_Health/`).
+
+## The remember list
+
+A short list of things worth keeping in mind about the user, in a plain text file the user can edit:
+`<profile folder>/subcon/remember_list.txt`. Format, one item per line (`remember_list.hpp` has the rules):
+
+```
+! Prefers short answers.                              <- starts with "!": the user's own line; subcon never changes or drops it
+reminder | until 2026-12-30 | Dentist Thursday 2 pm   <- kind | until DATE | text (active through that day)
+preference | Likes cyan                               <- kind | text (no expiry)
+Some plain sentence                                   <- kind "note"
+```
+
+Kinds: reminder, preference, project, fact, note. The list holds at most 12 lines; when it is full the oldest of subcon's
+own lines go first. Olli never reads the file: it asks the `get_remember_list` tool.
+
+**Who fills it** (`remember_driver.cpp`, on the main loop's thread, sharing the one JOB_WORKER): the first run starts two
+minutes after the profile is known, then every `remember_interval_minutes` (default 180), and only while the think cycle is
+idle and the worker is free. One run:
+
+1. read the file (the user may have edited it);
+2. **layer 1, no model:** each saved reminder in `collection/Olli_Remembers` not seen before becomes a `reminder` line - until its
+   "About" date if that is today or later, otherwise 14 days after it was saved; ones already over are skipped. Each file is
+   looked at once (`remember_state.json`), so a line the user deletes does not come back;
+3. drop dated lines whose day has passed;
+4. **layer 2:** the user's own words in `chat_log.txt` since the last run (never olli's) go to the local model with the current
+   list, as ONE structured call with thinking off. It answers `{add, update, drop}`; **code checks every item**: the `quote`
+   it gives must really occur in what the user said (whole words), private-looking text (password, PIN, card or account
+   number, key, six or more digits in a row) is refused, numbers must exist, the user's `!` lines cannot be changed. A
+   guess (`explicit: false`) is only noted as a candidate and becomes a line when a LATER run proposes it again; something the
+   user plainly asked to remember or stated about themselves (`explicit: true`) is added at once;
+5. write the list back (only when it changed) and save the state.
+
+The chat log is followed by file identity (device and inode), because olli archives `chat_log.txt` by renaming it into
+`chat_logs/`: after an olli restart the rest of the old file is read from the archive, then the new file from its top. A failed
+or unreadable model answer changes nothing - no words are used up and no sighting is counted - and is retried 30 minutes
+later. Every decision (added, rejected and why, guess noted, dropped) is written to `subcon_log.txt`. Not built, on
+purpose: scanning the Notes collection for dates - those are long free-form documents with made-up dates.
+
+Settings (`subcon_settings.json`, optional): `"remember_list": false` switches the filling off (the tool still answers from the
+file), `"remember_interval_minutes"` (default 180, at least 10), `"remember_user_label"` (how the chat log names the user;
+default the profile name with a capital, `ron` -> `Ron`). The model, host and port are the think cycle's own.
+
+Tests (from `tools/subcon/`): `tests/remember_test.cpp` (the rules), `tests/remember_driver_test.cpp` (the driver against a fake
+Ollama inside the test), `tests/test_remember_tool.py [subcon binary]` (the real subcon against a fake olli and a fake Ollama,
+about 2.5 minutes). Build lines are in each file's header.
 
 ## How the old in-olli subcon maps to this
 

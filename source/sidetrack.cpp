@@ -4,6 +4,7 @@
 #include "sidetrack.h"
 #include "health.h"
 #include "subcon_note.h"
+#include "remember_list.h"
 #include "memory_inserts.h"
 #include "tool_worker.h" // TOOL_WORKER_CLASS::get_pending_result()
 #include <algorithm>
@@ -1270,6 +1271,165 @@ void SIDETRACK_CLASS::run_subcon_note(ai_root& main_instance, TOOL_WORKER_CLASS*
 
 
 
+// The remember list: history slot -7. A short list of things worth keeping in mind about the user - dates and reminders coming
+// up, preferences, projects - kept by subcon in a text file the user can edit (tools/subcon/remember_list.*). This routine only
+// carries it into the conversation: it asks subcon's get_remember_list tool (through tool_worker, the same path the model's own
+// remote tool calls take) and installs the answer as a protected slot, written in code from the items (remember_list.h) - the
+// model never sees the tool call and cannot change the list. Nothing is sent or spoken: it only changes history, so the next
+// real request carries the slot. The slot says the items are background, not instructions.
+//
+// Unlike the -3 quick note, a subcon that is not connected does NOT remove the slot: the list is still true while subcon
+// restarts, and dropping it for a minute would only change the start of every prompt twice. An unreadable answer changes
+// nothing either; an empty list removes the slot.
+//
+// A stage machine like the other sidetrack routines (any change to history is activity and starts it over from 0):
+//   0 arm the poll timer       1 wait for it (and for no reply to be in progress)
+//   2 is subcon connected? send the call (not connected: leave the slot as it is, go to 100)
+//   3 wait for the answer (20 s limit)    4 apply: install, update or remove slot -7
+//   100 done - parked until the chat changes, or until the 30-minute repeat (so a hand edit of the file arrives within half an hour)
+// Other routines' slot inserts change history's length and so look like activity here: this routine then simply asks once more
+// (one cheap call) and, with nothing changed, touches nothing.
+void SIDETRACK_CLASS::run_remember_list(ai_root& main_instance, TOOL_WORKER_CLASS* tool_worker)
+{
+    if (tool_worker == nullptr) return;
+
+    // Any change to history is activity: start over, and drop a call that is still out (its answer would be stale).
+    // Our own insert/removal below updates this baseline so it is not mistaken for activity.
+    if (main_instance.history.size() != REMEMBER_PREVIOUS_HISTORY_SIZE)
+    {
+        REMEMBER_PREVIOUS_HISTORY_SIZE = main_instance.history.size();
+        if (remember_stage == 3) tool_worker->abandon_call(remember_call_id);
+        remember_stage = 0;
+    }
+
+    // Parked at 100: check again after REMEMBER_REPEAT_INTERVAL, going through the normal short wait first.
+    if (remember_stage == 100)
+    {
+        if (!remember_repeat_armed)
+        {
+            REMEMBER_REPEAT_TIMER.set(REMEMBER_REPEAT_INTERVAL);
+            remember_repeat_armed = true;
+        }
+        else if (REMEMBER_REPEAT_TIMER.is_ready())
+        {
+            remember_repeat_armed = false;
+            remember_stage = 0;
+        }
+    }
+    else
+    {
+        remember_repeat_armed = false;
+    }
+
+    if (remember_stage == 0)
+    {
+        REMEMBER_POLL_TIMER.set(REMEMBER_POLL_INTERVAL);
+        remember_stage = 1;
+    }
+    else if (remember_stage == 1)
+    {
+        if (REMEMBER_POLL_TIMER.is_ready()) remember_stage = 2;
+    }
+    else if (remember_stage == 2)
+    {
+        if (main_instance.is_processing) return; // a reply is being written: wait, do not touch the prompt now
+
+        const bool subcon_connected = subcon_note::tool_offered(tool_worker->get_registered_tool_defs(), "get_remember_list");
+        if (!remember_tool_state_known || subcon_connected != remember_tool_was_offered)
+        {
+            // Said once per change (and once at the first look), so "never asks subcon" can never be a silent state.
+            remember_tool_state_known = true;
+            remember_tool_was_offered = subcon_connected;
+            DEBUG_LOG_CLASS::instance().log_event("sidetrack-remember", subcon_connected ? "get_remember_list is offered - asking subcon for the list" : "get_remember_list is not offered (subcon not connected, or an older subcon) - leaving slot -7 as it is");
+        }
+        if (!subcon_connected)
+        {
+            remember_stage = 100;
+            return;
+        }
+
+        ToolCall call;
+        call.id = "sidetrack_remember_" + std::to_string(++remember_call_counter) + "_" +
+                  std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+        call.name = "get_remember_list";
+        call.arguments = json::object();
+        remember_call_id = call.id;
+        remember_call_started = std::chrono::steady_clock::now();
+        tool_worker->put_pending_call(call);
+        remember_stage = 3;
+    }
+    else if (remember_stage == 3)
+    {
+        TOOL_RESULT result;
+        if (tool_worker->get_pending_result(remember_call_id, result))
+        {
+            remember_result = result.response;
+            remember_stage = 4;
+        }
+        else if (std::chrono::duration<double>(std::chrono::steady_clock::now() - remember_call_started).count() > REMEMBER_CALL_TIMEOUT)
+        {
+            tool_worker->abandon_call(remember_call_id); // its late answer, if any, is dropped
+            DEBUG_LOG_CLASS::instance().log_event("sidetrack-remember", "no answer from subcon in time - leaving slot -7 as it is");
+            remember_stage = 100;
+        }
+    }
+    else if (remember_stage == 4)
+    {
+        // A reply started while the answer was on its way: changing history now would also change the start of the prompt in
+        // the middle of it. Throw the answer away and start over (activity would do the same).
+        if (main_instance.is_processing)
+        {
+            remember_stage = 0;
+            return;
+        }
+
+        const remember_list::LIST list = remember_list::parse_answer(remember_result);
+        if (!list.readable)
+        {
+            DEBUG_LOG_CLASS::instance().log_event("sidetrack-remember", "could not read subcon's answer - leaving slot -7 as it is: " + remember_result.substr(0, 200));
+            remember_stage = 100;
+            return;
+        }
+
+        bool changed = false;
+        std::string text;
+        const std::string slot_text = remember_list::build_text(list);
+        if (slot_text.empty())
+        {
+            changed = main_instance.clear_protected_slot(remember_list::SLOT);
+            remember_installed_text.clear();
+            if (changed) text = "removed (the list is empty)";
+        }
+        else if (slot_text != remember_installed_text)
+        {
+            Message note;
+            note.role = "system";
+            note.content = slot_text;
+            main_instance.set_protected_slot(remember_list::SLOT, note);
+            remember_installed_text = slot_text;
+            changed = true;
+            text = "installed slot -7 with " + std::to_string(list.items.size()) + " item(s)";
+        }
+
+        if (changed)
+        {
+            main_instance.save_history();
+            // An insert or a removal changes history's length. Tell the other watchers of history's size that this is not
+            // activity (second-guess would otherwise re-review the last reply, the about-user wait would restart).
+            std::lock_guard<std::mutex> lock(history_mutex);
+            REMEMBER_PREVIOUS_HISTORY_SIZE = main_instance.history.size();
+            SUBCON_NOTE_PREVIOUS_HISTORY_SIZE = main_instance.history.size();
+            ABOUT_USER_PREVIOUS_HISTORY_SIZE = main_instance.history.size();
+            SECOND_GUESS_PREVIOUS_HISTORY_SIZE = main_instance.history.size();
+            DEBUG_LOG_CLASS::instance().log_event("sidetrack-remember", text);
+        }
+
+        remember_stage = 100; // parked: activity or the 30-minute repeat starts it over
+    }
+}
+
+
+
 // Memory inserts: history slots -4 ("possible goal") and -5 ("how the user seems"), refreshed from the conversation after it
 // has been quiet for IDLE_WAIT_TIME_FOR_MEMORY. One routine with a list of sub-jobs (memory_inserts::jobs(), prompts in
 // memory_inserts.h) done one after another, back to back: each is one model call that answers {"useful", "text"}. A useful
@@ -1471,6 +1631,10 @@ void SIDETRACK_CLASS::check(IO_WORKER_CLASS& io_worker, ai_root& main_instance, 
     // Subcon's quick note (history slot -3) - same rule as above: before the
     // PREVIOUS_HISTORY_SIZE update, so its own insert/removal is not activity.
     run_subcon_note(main_instance, tool_worker);
+
+
+    // The remember list (history slot -7) - same rule: before the PREVIOUS_HISTORY_SIZE update.
+    run_remember_list(main_instance, tool_worker);
 
 
     // Memory inserts (history slots -4 goal, -5 status) - same rule: before the

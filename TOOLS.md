@@ -30,6 +30,8 @@ exactly when it's connected.
 | `quick_note` | Jots down a quick note exactly as the user said it ("make a quick note that the pin code is 2416") as one small text file in `<profile>/collection/Olli_Quick_Notes/`. Just the words and a save time - no title, context or date. Save-only. |
 | `consult_expert` | Delegates a sub-question to a different persona, spawned as an isolated background sub-agent that answers and hands its result back. A specialist can itself call `consult_expert` (bounded by a nesting depth limit so it can't just loop asking itself the same thing). If the specialist's reply is cut off (the connection drops mid-answer), what it said so far is returned with a note that it is incomplete. |
 
+> **Switched off since 2026-12-24.** `populate_default_tools()` (ai_root.cpp) no longer registers it, so the model is not offered it. A specialist or task script could call more specialists without a limit (12 in 7 minutes inside the resume task). The code is all still there: take the registration line out of `#if 0` to turn it back on.
+
 ### get_weather and get_news
 
 - **Why:** weather and news used to go through `web_search`, which gives three snippets and sometimes a page full of script, so answers disagreed ("49 degrees, others say 68"). These two read structured data, so the numbers are exact.

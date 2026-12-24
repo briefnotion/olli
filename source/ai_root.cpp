@@ -26,7 +26,12 @@ void populate_default_tools(std::vector<std::unique_ptr<TOOL_BASE>>& tools_list)
     tools_list.push_back(std::make_unique<TOOL_REMEMBER>());
     tools_list.push_back(std::make_unique<TOOL_QUICK_NOTE>());
     tools_list.push_back(std::make_unique<TOOL_TASK_RUNNER>());
+#if 0
+    // OFF 2026-12-24: consult_expert let a specialist (or a task script) call more specialists without a limit - 12 specialist
+    // instances in 7 minutes inside the resume task, and a run of 3 on the day Gemini ran out of requests. The code stays
+    // (tools.cpp, TOOL_DELEGATOR); take this out of #if 0 to turn it back on.
     tools_list.push_back(std::make_unique<TOOL_DELEGATOR>());
+#endif
 }
 
 ai_root::ai_root()

@@ -19,6 +19,8 @@ static void check(bool ok, const std::string& what) { std::printf("  %s %s\n", o
 static std::string slurp(const fs::path& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 static int count_lines(const fs::path& p) { std::ifstream f(p); std::string l; int n = 0; while (std::getline(f, l)) ++n; return n; }
 static void write(const fs::path& p, const std::string& t) { std::ofstream(p) << t; }
+// The Google settings live in the "tts"/"google" section of the profile's settings.json (profile_settings.h).
+static void put_section(const fs::path& dir, const std::string& section_text) { write(dir / "settings.json", "{\"tts\":{\"google\":" + section_text + "}}"); }
 static bool has(const std::string& t, const std::string& part) { return t.find(part) != std::string::npos; }
 static void pause_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 static bool wait_until(const std::function<bool()>& done, int ms) { for (int i = 0; i < ms / 20; ++i) { if (done()) return true; pause_ms(20); } return done(); }
@@ -91,14 +93,14 @@ int main(int argc, char** argv)
     fs::create_directories(work / "cfg");
     GOOGLE_VOICE_CONFIG cfg; std::string problem;
     check(GOOGLE_VOICE_CONFIG::load(work / "cfg", cfg, problem) && !cfg.enabled, "no file: not enabled, no problem");
-    write(work / "cfg/tts_google.json", "{\"engine\":\"google\",\"voice\":\"Kore\",\"flush_ms\":999999,\"base_url\":\"http://x:1/\"}");
+    put_section(work / "cfg", "{\"engine\":\"google\",\"voice\":\"Kore\",\"flush_ms\":999999,\"base_url\":\"http://x:1/\"}");
     check(GOOGLE_VOICE_CONFIG::load(work / "cfg", cfg, problem) && cfg.enabled && cfg.voice == "Kore", "file read");
     check(cfg.flush_ms == 10000 && cfg.base_url == "http://x:1", "numbers clamped, trailing slash dropped");
     check(GoogleSpeech::wanted(work / "cfg"), "wanted() true");
-    write(work / "cfg/tts_google.json", "{\"engine\":\"local\"}");
+    put_section(work / "cfg", "{\"engine\":\"local\"}");
     check(!GoogleSpeech::wanted(work / "cfg"), "engine local: wanted() false");
-    write(work / "cfg/tts_google.json", "not json");
-    check(!GOOGLE_VOICE_CONFIG::load(work / "cfg", cfg, problem) && !problem.empty() && !GoogleSpeech::wanted(work / "cfg"), "bad JSON: problem reported, not wanted");
+    put_section(work / "cfg", "\"not json\"");
+    check(!GOOGLE_VOICE_CONFIG::load(work / "cfg", cfg, problem) && !problem.empty() && !GoogleSpeech::wanted(work / "cfg"), "a section that is not an object: problem reported, not wanted");
 
     std::printf("engine against the stub\n");
     const fs::path profile = work / "profile";
@@ -132,6 +134,26 @@ int main(int argc, char** argv)
         check(slurp(played).find("4844") != std::string::npos, "played file = 44-byte header + 4800 bytes");
         check((b->said_count() == 0), "backup not used");
         check(!has(slurp(profile / "tts_google_log.txt"), "TESTKEY123"), "key never written to the log");
+    }
+    { // A2: where the key comes from - settings.json ("keys"/"gemini") first, gemini_key.txt as the older way
+        const fs::path only_json = work / "profile_json_key";
+        fs::create_directories(only_json);
+        write(only_json / "settings.json", "{\"keys\":{\"gemini\":\"  JSONKEY456  \"}}");
+        { GoogleSpeech g(only_json, config, std::make_unique<FakeBackup>()); pause_ms(100); }
+        check(has(slurp(only_json / "tts_google_log.txt"), "key found"), "key in settings.json is found");
+        check(!has(slurp(only_json / "tts_google_log.txt"), "JSONKEY456"), "and never written to the log");
+        const fs::path both = work / "profile_both_keys";
+        fs::create_directories(both);
+        write(both / "settings.json", "{\"keys\":{\"gemini\":\"TESTKEY123\"}}");
+        write(both / "gemini_key.txt", "WRONGKEY\n");
+        reset();
+        { GoogleSpeech g(both, config, std::make_unique<FakeBackup>()); g.speakAsync("One."); check(wait_until([&] { return fs::exists(stub_log); }, 8000), "request reached the stub"); }
+        check(has(slurp(stub_log), "KEYOK") && !has(slurp(stub_log), "BADKEY"), "with both, the settings.json key is the one sent");
+        const fs::path only_txt = work / "profile_txt_key";
+        fs::create_directories(only_txt);
+        write(only_txt / "gemini_key.txt", "FILEKEY789\n");
+        { GoogleSpeech g(only_txt, config, std::make_unique<FakeBackup>()); pause_ms(100); }
+        check(has(slurp(only_txt / "tts_google_log.txt"), "key found"), "the older gemini_key.txt still works");
     }
     { // B: error -> backup, then blocked
         reset(); fs::remove(profile / "tts_google_log.txt");

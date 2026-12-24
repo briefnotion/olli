@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 OUT=${TMPDIR:-/tmp}/tts_google_test_$$
 mkdir -p "$OUT"
 g++ -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -isystem /home/delmanel/source/json/include -I.. \
-    -o "$OUT/test" tts_google_test.cpp ../tts_google.cpp ../tts_sentences.cpp -lcurl -lpthread
+    -o "$OUT/test" tts_google_test.cpp ../tts_google.cpp ../profile_settings.cpp ../tts_sentences.cpp -lcurl -lpthread
 PORT=$((20000 + RANDOM % 20000))
 python3 tts_google_stub.py $PORT "$OUT/control" "$OUT/stub.log" &
 STUB=$!

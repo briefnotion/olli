@@ -2,6 +2,7 @@
 #define TTS_PIPER_CPP
 
 #include "tts_piper.h"
+#include "profile_settings.h"
 
 #include <algorithm>
 #include <chrono>
@@ -22,14 +23,12 @@ bool PIPER_VOICE_CONFIG::load(const std::filesystem::path& profile_dir, PIPER_VO
 {
     config = PIPER_VOICE_CONFIG{};
     problem.clear();
-    std::ifstream file(profile_dir / "tts_piper.json");
-    if (!file) return true;                         // no file: simply not enabled
-    std::stringstream buffer;
-    buffer << file.rdbuf();
-    json parsed = json::parse(buffer.str(), nullptr, false);
+    // The "tts"/"piper" section of <profile>/settings.json (profile_settings.h); an older tts_piper.json is copied there once at start-up.
+    json parsed = profile_settings::section(profile_dir, {"tts", "piper"});
+    if (parsed.is_null()) return true;              // no section: simply not enabled
     if (!parsed.is_object())
     {
-        problem = "tts_piper.json is not a JSON object";
+        problem = "settings.json: \"tts\"/\"piper\" is not a JSON object";
         return false;
     }
     auto text_of = [&](const char* key, std::string& target) { if (parsed.contains(key) && parsed[key].is_string()) target = parsed[key].get<std::string>(); };
@@ -60,7 +59,7 @@ bool PIPER_VOICE_CONFIG::load(const std::filesystem::path& profile_dir, PIPER_VO
     // The voice is a file name inside <piper_dir>/voices - never a path that could point somewhere else.
     if (config.voice.empty() || config.voice.find('/') != std::string::npos || config.voice.find("..") != std::string::npos)
     {
-        problem = "tts_piper.json: \"voice\" must be a plain voice name like en_GB-alan-medium - using the default";
+        problem = "settings.json tts/piper: \"voice\" must be a plain voice name like en_GB-alan-medium - using the default";
         config.voice = PIPER_VOICE_CONFIG{}.voice;
     }
     return true;

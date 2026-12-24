@@ -429,7 +429,7 @@ int main_process(const std::string& profile_name, bool crash_restart, bool debug
         // periodically-rewritten persistence - see
         // OUTPUT_CLASS::append_to_chat_log() in user_io.cpp.
         io_worker.output.chat_log_path = settings_path / "chat_log.txt";
-        io_worker.audio_settings_path_profile = settings_path; // where tts_google.json and gemini_key.txt live
+        io_worker.audio_settings_path_profile = settings_path; // where settings.json (the tts and keys sections) lives
         if (!profile_name.empty())
             io_worker.output.chat_log_user_label = capitalize_first_letter(profile_name);
 

@@ -11,7 +11,7 @@
 //                summary; every story's link is shown to the user as a link.
 //
 // Both are written to stand on their own: everything they need to know comes
-// from info_settings.json in the profile folder and from the plain functions
+// from the "info" section of the profile's settings.json and from the plain functions
 // declared here (no ai_root internals beyond the normal tool interface), so
 // that when olli gets a remote-tool protocol that can carry links they can be
 // lifted into one standalone program unchanged (see TODO.md, 2026-11-19).
@@ -28,7 +28,7 @@
 
 #include "tools.h"
 
-// ---- settings: <profile>/info_settings.json (created with these defaults if missing) ----
+// ---- settings: the "info" section of <profile>/settings.json (created with these defaults if missing) ----
 
 struct INFO_SETTINGS
 {
@@ -47,9 +47,9 @@ struct INFO_SETTINGS
     int cache_seconds = 600;                            // the same answer is reused for this long
 };
 
-// Reads <profile_dir>/info_settings.json. A missing file is written out with the
-// defaults above (so there is something to edit); a bad or partly missing file
-// falls back to the defaults for whatever could not be read.
+// Reads the "info" section of <profile_dir>/settings.json (profile_settings.h). A missing
+// section is written out with the defaults above (so there is something to edit); a bad
+// or partly missing one falls back to the defaults for whatever could not be read.
 INFO_SETTINGS load_info_settings(const std::filesystem::path& profile_dir);
 
 // ---- pure helpers (no network, no olli state) - declared here so tests can reach them ----

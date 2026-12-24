@@ -27,8 +27,9 @@ overwritten. A change to the setting needs a restart.
 
 1. Make an API key in Google AI Studio (aistudio.google.com) and make sure the
    Generative Language API is enabled for its project.
-2. Save it, for you only, in the profile folder - never in the repo:
-   `~/olli_files_<profile>/gemini_key.txt` (one line), or set `GEMINI_API_KEY`.
+2. Save it, for you only, in the profile folder - never in the repo: in `~/olli_files_<profile>/settings.json` as
+   `"keys": { "gemini": "..." }` (an older `gemini_key.txt`, one line, still works if the settings file has no key), or set
+   `GEMINI_API_KEY`.
 3. Set `"ai_backend": "gemini"` and start olli.
 
 The main chat, sidetrack's review/consolidation passes and background task or

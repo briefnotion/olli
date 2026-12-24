@@ -99,13 +99,13 @@ By default olli speaks with espeak-ng. For a much more natural voice, run once:
 
 (piper-tts 1.9.2 and the voice en_GB-alan-medium, about 300 MB, into
 ~/olli_files/models/piper; nothing is installed system-wide.) Then turn it
-on per profile by putting this in <profile>/tts_piper.json and restarting
-olli:
+on per profile by adding this to <profile>/settings.json (inside the top
+level braces) and restarting olli:
 
-    { "engine": "piper", "voice": "en_GB-alan-medium" }
+    "tts": { "piper": { "engine": "piper", "voice": "en_GB-alan-medium" } }
 
-Delete the file to go back to espeak-ng. A Google voice is also available
-(tts_google.json) but Google's free tier allows only about ten sentences a
+Change "piper" to "off" to go back to espeak-ng. A Google voice is also available
+(a "google" section next to "piper") but Google's free tier allows only about ten sentences a
 day - see README.md ("The Google voice", "The Piper voice").
 
 9. ALTERNATIVE: INSTALL VIA CLAUDE CODE

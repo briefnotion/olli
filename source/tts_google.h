@@ -3,9 +3,9 @@
 
 // The Google voice: sends each sentence to Gemini's text-to-speech and plays the answer, with a backup voice behind it.
 // The sentence-by-sentence machinery is in tts_sentences.h; this file is only the Google part - the settings and the
-// request. IO_WORKER_CLASS only ever sees a SpeechEngine (speech_engine.h). It reads two things from the profile folder:
-// tts_google.json (turns it on and sets the voice) and gemini_key.txt (or $GEMINI_API_KEY), the same key the Gemini chat
-// uses. With no tts_google.json olli keeps using the other voice and nothing in this file runs.
+// request. IO_WORKER_CLASS only ever sees a SpeechEngine (speech_engine.h). It reads two things from the profile's settings.json:
+// the tts/google section (turns it on and sets the voice) and keys/gemini (else gemini_key.txt, else $GEMINI_API_KEY), the
+// same key the Gemini chat uses. With no tts/google section olli keeps using the other voice and nothing in this file runs.
 //
 // The free tier of Gemini's text-to-speech models is small (10 requests a day per project per model, seen 2026-12-23).
 // When Google answers HTTP 429 the engine rests until the time Google names (up to 24 hours), speaking with the backup
@@ -32,14 +32,14 @@ struct GOOGLE_VOICE_CONFIG
     int blocked_seconds = 60;                  // rest after an ordinary failure
     size_t max_chars = 350;
 
-    // Reads <profile>/tts_google.json. No file = disabled, not a problem. A file that cannot be read sets `problem`.
+    // Reads the tts/google section of <profile>/settings.json. No section = disabled, not a problem. A file that cannot be read sets `problem`.
     static bool load(const std::filesystem::path& profile_dir, GOOGLE_VOICE_CONFIG& config, std::string& problem);
 };
 
 class GoogleSpeech : public SentenceSpeech
 {
     public:
-        // True if tts_google.json exists, reads, and says "engine": "google".
+        // True if settings.json has a tts/google section that reads and says "engine": "google".
         static bool wanted(const std::filesystem::path& profile_dir);
 
         GoogleSpeech(const std::filesystem::path& profile_dir, std::unique_ptr<SpeechEngine> fallback);

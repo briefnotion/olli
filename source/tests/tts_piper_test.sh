@@ -6,5 +6,5 @@ OUT=${TMPDIR:-/tmp}/tts_piper_test_$$
 mkdir -p "$OUT"
 trap 'rm -rf "$OUT"' EXIT
 g++ -std=c++17 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Werror -isystem /home/delmanel/source/json/include -I.. \
-    -o "$OUT/test" tts_piper_test.cpp ../tts_piper.cpp ../tts_sentences.cpp -lpthread
+    -o "$OUT/test" tts_piper_test.cpp ../tts_piper.cpp ../profile_settings.cpp ../tts_sentences.cpp -lpthread
 "$OUT/test" "$OUT/work"

@@ -21,6 +21,7 @@
 #include "tool_worker.h"
 #include "tools_task_script.h"
 #include "helper_olli.h"
+#include "profile_settings.h"
 #include "health.h"
 
 void add_tool(json& tools, const std::string& name, const std::string& description, json parameters)
@@ -150,7 +151,7 @@ bool TOOL_SET_THINKING_MODE::check(IO_WORKER_CLASS&, ai_root& chat, CLASS_SYSTEM
             result = "Not switched: only the main conversation can change the AI model.";
         else if (wanted != "ollama" && wanted != "gemini")
             result = "Not switched: backend must be 'ollama' or 'gemini'.";
-        else if (wanted == "gemini" && !std::getenv("GEMINI_API_KEY") && !std::filesystem::exists(chat.PROPS.OLLI_DIRECTORY / "gemini_key.txt"))
+        else if (wanted == "gemini" && !std::getenv("GEMINI_API_KEY") && profile_settings::gemini_key(chat.PROPS.OLLI_DIRECTORY).empty() && !std::filesystem::exists(chat.PROPS.OLLI_DIRECTORY / "gemini_key.txt"))
             result = "Not switched: there is no Gemini API key.";
         else {
             chat.use_backend(wanted);

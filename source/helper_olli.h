@@ -130,8 +130,8 @@ class Settings {
         std::string tool_web_search_apiKey = "Enter_API_key_for_serpapi.com";
 
         // Which AI answers: "ollama" (a local Ollama server, the default) or
-        // "gemini" (Google's Gemini API - needs gemini_key.txt in the profile
-        // folder, see gemini_system.cpp). Read once at startup (main.cpp, via
+        // "gemini" (Google's Gemini API - needs a key in the profile's
+        // settings.json under keys/gemini, see gemini_system.cpp). Read once at startup (main.cpp, via
         // make_ai_system() in ai_factory.h); changing it needs a restart.
         std::string ai_backend = "ollama";
 

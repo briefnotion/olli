@@ -999,9 +999,9 @@ void IO_WORKER_CLASS::thread_main()
     // here as a result, on this background thread rather than blocking
     // whoever calls thread_start().
     // The one place a voice engine is chosen. Everything else only sees a SpeechEngine. The local espeak-ng voice is
-    // always at the bottom. A profile with tts_piper.json ("engine": "piper") puts the Piper voice on top of it, and a
-    // profile with tts_google.json ("engine": "google") puts the Google voice on top of that - each speaks what the one
-    // below it is asked to when it cannot (see tts_piper.h, tts_google.h). Without those files nothing changes.
+    // always at the bottom. A profile whose settings.json has a tts/piper section ("engine": "piper") puts the Piper voice on top of it, and a
+    // tts/google section ("engine": "google") puts the Google voice on top of that - each speaks what the one
+    // below it is asked to when it cannot (see tts_piper.h, tts_google.h). Without those sections nothing changes.
     {
         std::unique_ptr<SpeechEngine> voice = std::make_unique<TextToSpeech>();
         if (!audio_settings_path_profile.empty())

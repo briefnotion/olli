@@ -2,6 +2,7 @@
 #define helper_cpp
 
 #include "helper_olli.h"
+#include "profile_settings.h"
 
 /**
  * Simulates the visual effect of the custom getline
@@ -165,6 +166,13 @@ void Settings::load_settings() {
         fs::create_directories(config_path.parent_path());
     }
 
+    // Everything olli itself needs lives in this one file now (profile_settings.h). The older separate files
+    // (info_settings.json, tts_piper.json, tts_google.json, gemini_key.txt) are copied into it once, where it has no
+    // such section yet; the old files are left where they are.
+    for (const std::string& copied : profile_settings::import_old_files(config_path.parent_path())) {
+        std::cout << "Settings: copied " << copied << " into settings.json" << std::endl;
+    }
+
     // If file doesn't exist, save defaults immediately
     if (!fs::exists(config_path)) {
         save_settings();
@@ -174,9 +182,9 @@ void Settings::load_settings() {
     // Read and parse the file
     try {
         std::cout << config_path << std::endl;
-        std::ifstream file(config_path);
-        json j;
-        file >> j;
+        std::string note;
+        json j = profile_settings::load(config_path.parent_path(), &note);
+        if (!note.empty()) std::cerr << "Settings: " << note << std::endl;
 
         // Map JSON values back to variables
         // Use .value() to provide a fallback if a key is missing
@@ -199,7 +207,10 @@ void Settings::load_settings() {
 void Settings::save_settings() {
     fs::path config_path = get_settings_path() / "settings.json";
 
-    json j;
+    // Starts from what is in the file now and changes only the keys this class owns, so every other section and any
+    // old setting nothing reads any more is written back as it was. The write itself is safe against a half-written
+    // file, and the previous good file is kept as settings.json.bak (profile_settings.h).
+    json j = profile_settings::load(config_path.parent_path());
     //j["username"] = username;
     //j["window_width"] = window_width;
     //j["window_height"] = window_height;
@@ -209,10 +220,11 @@ void Settings::save_settings() {
     j["tool_web_search_apiKey"] = tool_web_search_apiKey;
     j["ai_backend"] = ai_backend;
 
-    std::ofstream file(config_path);
-    if (file.is_open()) {
-        file << j.dump(4); // Use 4 spaces for pretty-printing
+    std::string problem;
+    if (profile_settings::save(config_path.parent_path(), j, &problem)) {
         std::cout << "Settings saved to: " << config_path << std::endl;
+    } else {
+        std::cerr << "Settings NOT saved: " << problem << std::endl;
     }
 }
 

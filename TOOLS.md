@@ -20,8 +20,8 @@ exactly when it's connected.
 | Tool | What it does |
 |------|--------------|
 | `web_search` / `fetch_website_content` | SerpAPI search and page-text extraction (via libcurl), cleaned for the model. Needs a SerpAPI key - see [Configuration](README.md#configuration). |
-| `get_weather` | Real current weather, the next 24 hours and a 5-day forecast from Open-Meteo (free, no key). No argument = where the user lives; a place name ("Houston, Texas") works too. Settings in `<profile>/info_settings.json`. Details below. |
-| `get_news` | Latest headlines with a short summary from RSS feeds (NPR and BBC by default), `feed` and `count` optional; every story's link is shown to the user as a link. Settings in `<profile>/info_settings.json`. Details below. |
+| `get_weather` | Real current weather, the next 24 hours and a 5-day forecast from Open-Meteo (free, no key). No argument = where the user lives; a place name ("Houston, Texas") works too. Settings in the `info` section of `<profile>/settings.json`. Details below. |
+| `get_news` | Latest headlines with a short summary from RSS feeds (NPR and BBC by default), `feed` and `count` optional; every story's link is shown to the user as a link. Settings in the `info` section of `<profile>/settings.json`. Details below. |
 | `run_automation_task` | Runs a scripted, multi-step macro from a profile's `scripts/*.task` files. Full format in [AUTOMATIONS.md](AUTOMATIONS.md). |
 | `set_thinking_mode` | Toggles the model's internal reasoning stream at runtime. |
 | `set_ai_backend` | Switches between the local Ollama model and Gemini until olli restarts (main conversation only). See [AI_BACKENDS.md](AI_BACKENDS.md#switching-while-running). |
@@ -33,7 +33,7 @@ exactly when it's connected.
 ### get_weather and get_news
 
 - **Why:** weather and news used to go through `web_search`, which gives three snippets and sometimes a page full of script, so answers disagreed ("49 degrees, others say 68"). These two read structured data, so the numbers are exact.
-- **Settings:** `<profile>/info_settings.json`, written with defaults the first time olli starts: `home_location` (default "Eunice, Louisiana" - change it to yours), `temperature_unit` (`fahrenheit` with mph and inches, or `celsius` with km/h and mm), `default_news_feed`, `news_feeds` (name -> RSS 2.0 URL; add your own and the model is offered it on the next request), `cache_seconds` (the same answer is reused for 10 minutes by default). The file is re-read on every call, so edits take effect without a restart.
+- **Settings:** the `info` section of `<profile>/settings.json` (formerly `info_settings.json`), written with defaults the first time olli starts: `home_location` (default "Eunice, Louisiana" - change it to yours), `temperature_unit` (`fahrenheit` with mph and inches, or `celsius` with km/h and mm), `default_news_feed`, `news_feeds` (name -> RSS 2.0 URL; add your own and the model is offered it on the next request), `cache_seconds` (the same answer is reused for 10 minutes by default). The file is re-read on every call, so edits take effect without a restart.
 - **Weather:** two requests to open-meteo.com (a place-name lookup, then the forecast; the place is remembered for the session). The text has: now, every 3 hours for 24 hours, the lowest and highest in the next 24 hours (which is what "tonight's low" means), and 5 daily rows. A day's own high/low cover midnight to midnight, and the text says so. Words like "current", "here" or "home" in the `location` field are treated as "where the user lives" (small models write them instead of leaving it out).
 - **News:** RSS 2.0 only (not Atom). Summaries are cut to about 240 characters; entities and HTML in them are cleaned.
 - **Network:** both use the locked-down request (http/https only, public internet addresses only, size-capped), 8 second timeout. They run on olli's main thread like `web_search`, so a slow service can pause olli for up to that long.

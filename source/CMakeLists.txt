@@ -154,6 +154,7 @@ add_executable(olli
     ../source/tools.cpp
     ../source/tools_info.cpp
     ../source/tools_task_script.cpp
+    ../source/profile_settings.cpp
     ../source/tts_google.cpp
     ../source/tts_piper.cpp
     ../source/tts_sentences.cpp

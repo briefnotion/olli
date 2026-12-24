@@ -13,6 +13,7 @@
 
 #include "ai_root.h"
 #include "comms.h"
+#include "profile_settings.h"
 #include "tool_worker.h"
 
 namespace fs = std::filesystem;
@@ -215,10 +216,11 @@ INFO_SETTINGS load_info_settings(const fs::path& profile_dir) {
     INFO_SETTINGS s;
     if (profile_dir.empty()) return s;
 
-    const fs::path file = profile_dir / "info_settings.json";
-    std::error_code ec;
+    // Lives in the "info" section of the profile's settings.json (profile_settings.h). An older info_settings.json is
+    // copied there once at start-up.
+    const profile_settings::json section = profile_settings::section(profile_dir, {"info"});
 
-    if (!fs::exists(file, ec)) {
+    if (section.is_null()) {
         ojson j;
         j["home_location"] = s.home_location;
         j["temperature_unit"] = s.temperature_unit;
@@ -228,15 +230,12 @@ INFO_SETTINGS load_info_settings(const fs::path& profile_dir) {
         j["news_feeds"] = feeds;
         j["cache_seconds"] = s.cache_seconds;
 
-        fs::create_directories(profile_dir, ec);
-        std::ofstream out(file);
-        if (out.is_open()) out << j.dump(4) << "\n";
+        profile_settings::set_section(profile_dir, {"info"}, profile_settings::json::parse(j.dump()));
         return s;
     }
 
     try {
-        std::ifstream in(file);
-        ojson j = ojson::parse(in);
+        ojson j = ojson::parse(section.dump());
 
         if (j.contains("home_location") && j["home_location"].is_string() && !trim_text(j["home_location"].get<std::string>()).empty())
             s.home_location = trim_text(j["home_location"].get<std::string>());
@@ -497,7 +496,7 @@ std::vector<NEWS_ITEM> parse_rss(const std::string& xml, size_t max_items) {
 
 void TOOL_WEATHER::configure(ai_root& chat) {
     profile_dir = chat.PROPS.OLLI_DIRECTORY;
-    load_info_settings(profile_dir);   // writes info_settings.json with the defaults the first time
+    load_info_settings(profile_dir);   // writes the defaults into settings.json ("info") the first time
 }
 
 void TOOL_WEATHER::register_tool(ai_root&, json& tools) {
@@ -605,7 +604,7 @@ void TOOL_NEWS::configure(ai_root& chat) {
 void TOOL_NEWS::register_tool(ai_root&, json& tools) {
     tool_functions.clear();
 
-    // The feed names come from info_settings.json, so a feed the user adds there is offered to the model on the next request.
+    // The feed names come from the info section of settings.json, so a feed the user adds there is offered to the model on the next request.
     const INFO_SETTINGS settings = load_info_settings(profile_dir);
     std::string names;
     for (const auto& [name, url] : settings.news_feeds) names += (names.empty() ? "" : ", ") + name;

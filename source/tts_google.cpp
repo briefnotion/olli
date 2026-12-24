@@ -2,6 +2,7 @@
 #define TTS_GOOGLE_CPP
 
 #include "tts_google.h"
+#include "profile_settings.h"
 
 #include <algorithm>
 #include <cctype>
@@ -23,14 +24,12 @@ bool GOOGLE_VOICE_CONFIG::load(const std::filesystem::path& profile_dir, GOOGLE_
 {
     config = GOOGLE_VOICE_CONFIG{};
     problem.clear();
-    std::ifstream file(profile_dir / "tts_google.json");
-    if (!file) return true;                         // no file: simply not enabled
-    std::stringstream buffer;
-    buffer << file.rdbuf();
-    json parsed = json::parse(buffer.str(), nullptr, false);
+    // The "tts"/"google" section of <profile>/settings.json (profile_settings.h); an older tts_google.json is copied there once at start-up.
+    json parsed = profile_settings::section(profile_dir, {"tts", "google"});
+    if (parsed.is_null()) return true;              // no section: simply not enabled
     if (!parsed.is_object())
     {
-        problem = "tts_google.json is not a JSON object";
+        problem = "settings.json: \"tts\"/\"google\" is not a JSON object";
         return false;
     }
     auto text_of = [&](const char* key, std::string& target) { if (parsed.contains(key) && parsed[key].is_string()) target = parsed[key].get<std::string>(); };
@@ -122,7 +121,7 @@ GoogleSpeech::GoogleSpeech(const std::filesystem::path& profile_dir, const GOOGL
 {
     std::call_once(curl_started, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
     key_ = load_key(profile_dir);
-    log_line(std::string("Google voice started: model ") + config_.model + ", voice " + config_.voice + (key_.empty() ? ", NO KEY (put it in gemini_key.txt) - the backup voice will speak everything" : ", key found"));
+    log_line(std::string("Google voice started: model ") + config_.model + ", voice " + config_.voice + (key_.empty() ? ", NO KEY (put it in settings.json under keys/gemini) - the backup voice will speak everything" : ", key found"));
     start_threads();
 }
 
@@ -133,9 +132,12 @@ GoogleSpeech::~GoogleSpeech()
 
 std::string GoogleSpeech::load_key(const std::filesystem::path& profile_dir)
 {
-    std::ifstream file(profile_dir / "gemini_key.txt");
-    std::string key;
-    if (file) std::getline(file, key);
+    std::string key = profile_settings::gemini_key(profile_dir);
+    if (key.empty())
+    {
+        std::ifstream file(profile_dir / "gemini_key.txt");
+        if (file) std::getline(file, key);
+    }
     key.erase(std::remove_if(key.begin(), key.end(), [](unsigned char c) { return std::isspace(c) != 0; }), key.end());
     if (key.empty())
     {

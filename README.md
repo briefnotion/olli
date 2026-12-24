@@ -78,17 +78,17 @@ section in `stringthings.cpp`.
 
 `tts_google.{h,cpp}` is a second `SpeechEngine`, fully separate from the rest of olli. It sends each sentence to
 Gemini's text-to-speech and plays the answer with `aplay`; the local `espeak-ng` voice is its backup. It is on only
-when the profile folder has a `tts_google.json` that says `"engine": "google"` - delete the file (or change the word)
+when the profile's `settings.json` has a `tts` / `google` section that says `"engine": "google"` - change the word (to `"off"`)
 and olli speaks with `espeak-ng` as before. The engine is chosen in one place, `IO_WORKER_CLASS::thread_main()`;
 it is read once at startup, so changing the file needs an olli restart.
 
 ```json
-{ "engine": "google", "voice": "Charon", "model": "gemini-3.8-flash-tts" }
+{ "tts": { "google": { "engine": "google", "voice": "Charon", "model": "gemini-3.8-flash-tts" } } }
 ```
 
 Every key is optional (the values above are the defaults; others: `style` (empty - see below), `timeout_seconds` 20, `blocked_seconds` 60,
 `flush_ms` 1200, `max_chars` 350, `player`, `base_url`). It uses the same key as the Gemini chat
-(`gemini_key.txt`, or `$GEMINI_API_KEY`), and it works whichever chat backend is in use - the text olli speaks goes
+(`keys` / `gemini` in `settings.json`, else the older `gemini_key.txt`, else `$GEMINI_API_KEY`), and it works whichever chat backend is in use - the text olli speaks goes
 to Google. Gemini's voice takes plain text, so the SSML tags from `tts_filter()` are removed for it (the local voice
 keeps them). The tone comes from the `voice` you pick: the model has no separate style field, and any instruction put
 in front of the text (the optional `style` setting) is read aloud, so it is empty by default. Sentences are fetched one ahead of the one playing, so only the first sentence has a visible delay
@@ -107,10 +107,10 @@ expressive than Google's, no limits, no network). Each sentence is turned into a
 with `aplay`; the sentence-by-sentence machinery it shares with the Google voice is `SentenceSpeech` in `tts_sentences.{h,cpp}`.
 Install it once with `build/install_piper.sh` (piper-tts 1.9.2 by The Home Assistant Authors, GPL-3.0, plus the voice
 `en_GB-alan-medium`, about 300 MB, all in `~/olli_files/models/piper` - the one folder new profiles do not copy). Turn it
-on per profile with `tts_piper.json`:
+on per profile with a `tts` / `piper` section in `settings.json`:
 
 ```json
-{ "engine": "piper", "voice": "en_GB-alan-medium" }
+{ "tts": { "piper": { "engine": "piper", "voice": "en_GB-alan-medium" } } }
 ```
 
 Other keys (all optional): `length_scale` (1.0; above = slower), `fast_length_scale` and `fast_at_chars` (see below), `piper_dir`, `timeout_seconds` 30, `blocked_seconds` 60,
@@ -127,10 +127,10 @@ always `length_scale`. Olli hands the engine new text only while it is idle, so 
 arrived during the last chunk; a fast model such as Gemini hands over the whole reply at once.
 Test: `source/tests/tts_piper_test.sh` (a fake piper script, nothing installed).
 
-**Which voice is used.** The engines stack: `espeak-ng` is always at the bottom; a `tts_piper.json` puts Piper on top of it; a
-`tts_google.json` puts Google on top of that. With both files the order is Google, then Piper, then `espeak-ng` - when
-Google's quota runs out the Piper voice takes over. Chosen once at start-up in `IO_WORKER_CLASS::thread_main()`; changing a file
-needs an olli restart. To use one engine only, rename the other's file (e.g. `tts_google.json.off`).
+**Which voice is used.** The engines stack: `espeak-ng` is always at the bottom; a `tts` / `piper` section puts Piper on top of it; a
+`tts` / `google` section puts Google on top of that. With both sections the order is Google, then Piper, then `espeak-ng` - when
+Google's quota runs out the Piper voice takes over. Chosen once at start-up in `IO_WORKER_CLASS::thread_main()`; changing the
+settings needs an olli restart. To use one engine only, change the other's `"engine"` word (e.g. to `"off"`).
 
 Because speech is streamed in chunks, a link or code block can arrive split
 across two of them. `tts_hold_point()` finds an unfinished construct at the
@@ -178,6 +178,24 @@ whole install and adapt it to your machine.
 ## Configuration
 
 On first run olli writes `~/olli_files/settings.json` with placeholder values.
+
+**One settings file per profile.** Everything olli itself needs lives in `<profile>/settings.json`
+(`source/profile_settings.{h,cpp}`): `ai_backend`, `tool_web_search_apiKey`, a `keys` section (`gemini`), an `info`
+section (home location, news feeds - formerly `info_settings.json`) and `tts` / `piper` and `tts` / `google` sections
+(formerly `tts_piper.json` and `tts_google.json`). The standalone tools in `tools/` keep their own files.
+- Nothing is stripped: olli changes only the keys it owns and writes the rest back as it was, so an old setting you stopped
+  using (say a key for a backend you gave up) stays in the file.
+- A save writes a temp file and renames it into place, keeps the previous good file as `settings.json.bak`, and keeps a file
+  it could not read as `settings.json.damaged`. If `settings.json` cannot be read at start-up, olli uses `settings.json.bak`
+  and says so. The file is owner-readable only, because it holds keys.
+- The first start after this change copies the old files (`info_settings.json`, `tts_piper.json`, `tts_google.json`,
+  `gemini_key.txt`) into the sections they now live in - only where the section is missing, and the old files are left where
+  they are. Once a section exists it wins, so after that edit `settings.json`, not the old file. (`gemini_key.txt` still works
+  if `settings.json` has no key.)
+- Read once at start-up, apart from the Gemini key, which is read on every request. Olli rewrites the file when it exits,
+  so edit it while olli is stopped.
+- Test: `source/tests/profile_settings_test.sh`.
+
 Edit it to enable the optional tools:
 
 ```json
@@ -189,7 +207,7 @@ Edit it to enable the optional tools:
 ```
 
 - **AI backend** (`"ai_backend"`): `"ollama"` (default, local) or `"gemini"`
-  (Google's API - needs `gemini_key.txt` in the profile folder). This is what
+  (Google's API - needs a key in the profile's `settings.json` under `keys` / `gemini`). This is what
   olli starts on; you can ask it to switch while running, and a failing Gemini
   falls back to Ollama. See [AI_BACKENDS.md](AI_BACKENDS.md) before using Gemini -
   it sends your conversation to Google.

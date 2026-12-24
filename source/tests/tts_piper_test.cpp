@@ -17,6 +17,8 @@ static void check(bool ok, const std::string& what) { std::printf("  %s %s\n", o
 static std::string slurp(const fs::path& p) { std::ifstream f(p); std::stringstream s; s << f.rdbuf(); return s.str(); }
 static int count_lines(const fs::path& p) { std::ifstream f(p); std::string l; int n = 0; while (std::getline(f, l)) ++n; return n; }
 static void write(const fs::path& p, const std::string& t) { std::ofstream(p) << t; }
+// The Piper settings live in the "tts"/"piper" section of the profile's settings.json (profile_settings.h).
+static void put_section(const fs::path& dir, const std::string& section_text) { write(dir / "settings.json", "{\"tts\":{\"piper\":" + section_text + "}}"); }
 static bool has(const std::string& t, const std::string& part) { return t.find(part) != std::string::npos; }
 static void pause_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 static bool wait_until(const std::function<bool()>& done, int ms) { for (int i = 0; i < ms / 20; ++i) { if (done()) return true; pause_ms(20); } return done(); }
@@ -46,21 +48,23 @@ int main(int argc, char** argv)
     fs::create_directories(work / "cfg");
     PIPER_VOICE_CONFIG cfg; std::string problem;
     check(PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && !cfg.enabled && problem.empty(), "no file: not enabled, no problem");
-    write(work / "cfg/tts_piper.json", "{\"engine\":\"piper\",\"voice\":\"en_US-ryan-high\",\"length_scale\":9,\"timeout_seconds\":1}");
+    put_section(work / "cfg", "{\"engine\":\"piper\",\"voice\":\"en_US-ryan-high\",\"length_scale\":9,\"timeout_seconds\":1}");
     check(PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && cfg.enabled && cfg.voice == "en_US-ryan-high", "file read");
     check(cfg.length_scale == 2.0 && cfg.timeout_seconds == 3, "numbers clamped");
     check(PiperSpeech::wanted(work / "cfg"), "wanted() true");
     check(cfg.fast_length_scale == 0.0 && cfg.fast_at_chars == 600, "speed-up is off by default");
-    write(work / "cfg/tts_piper.json", "{\"engine\":\"piper\",\"fast_length_scale\":0.1,\"fast_at_chars\":5}");
+    put_section(work / "cfg", "{\"engine\":\"piper\",\"fast_length_scale\":0.1,\"fast_at_chars\":5}");
     check(PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && cfg.fast_length_scale == 0.75 && cfg.fast_at_chars == 100, "speed-up numbers clamped");
-    write(work / "cfg/tts_piper.json", "{\"engine\":\"piper\",\"fast_length_scale\":0.85,\"fast_at_chars\":900}");
+    put_section(work / "cfg", "{\"engine\":\"piper\",\"fast_length_scale\":0.85,\"fast_at_chars\":900}");
     check(PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && cfg.fast_length_scale == 0.85 && cfg.fast_at_chars == 900, "speed-up numbers read");
-    write(work / "cfg/tts_piper.json", "{\"engine\":\"piper\",\"voice\":\"../../etc/passwd\"}");
+    put_section(work / "cfg", "{\"engine\":\"piper\",\"voice\":\"../../etc/passwd\"}");
     check(PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && cfg.voice == "en_GB-alan-medium" && !problem.empty(), "a voice that is a path is refused");
-    write(work / "cfg/tts_piper.json", "{\"engine\":\"google\"}");
+    put_section(work / "cfg", "{\"engine\":\"google\"}");
     check(!PiperSpeech::wanted(work / "cfg"), "engine google: wanted() false");
-    write(work / "cfg/tts_piper.json", "nope");
-    check(!PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && !PiperSpeech::wanted(work / "cfg"), "bad JSON: not wanted");
+    put_section(work / "cfg", "\"nope\"");
+    check(!PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && !problem.empty() && !PiperSpeech::wanted(work / "cfg"), "a section that is not an object: problem reported, not wanted");
+    write(work / "cfg/settings.json", "nope");
+    check(PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && !cfg.enabled && !PiperSpeech::wanted(work / "cfg"), "a damaged settings file: not wanted");
 
     std::printf("engine with a fake piper\n");
     // <piper_dir>/venv/bin/python is a script. It reads the mode from $FAKE_DIR/mode and logs "model|length_scale|text".

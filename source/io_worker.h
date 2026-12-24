@@ -481,8 +481,8 @@ class IO_WORKER_CLASS
         // deferred to its own RUN window instead.
         void create(const std::filesystem::path& audio_shared_path);
 
-        // The profile folder (main.cpp sets it before thread_start()). The Piper and Google voices read tts_piper.json,
-        // tts_google.json and gemini_key.txt from here; empty means the local voice only.
+        // The profile folder (main.cpp sets it before thread_start()). The Piper and Google voices read the tts sections
+        // and the Gemini key of settings.json from here; empty means the local voice only.
         std::filesystem::path audio_settings_path_profile;
 
         // Queues text to be spoken (see TextToSpeech::speakAsync). This and

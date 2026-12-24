@@ -5,8 +5,8 @@
 #   piper-tts 1.9.2   by "The Home Assistant Authors" (Open Home Foundation), GPL-3.0-or-later  https://pypi.org/project/piper-tts/
 #   voices            from huggingface.co/rhasspy/piper-voices (marked MIT; single voices can carry their own license)
 #
-# Afterwards turn it on for a profile by putting this in <profile>/tts_piper.json and restarting olli:
-#   { "engine": "piper", "voice": "en_GB-alan-medium" }
+# Afterwards turn it on for a profile by adding this to <profile>/settings.json and restarting olli:
+#   "tts": { "piper": { "engine": "piper", "voice": "en_GB-alan-medium" } }
 # A second voice: ./install_piper.sh <folder> en_US-ryan-high  (the name is language_REGION-voice-quality, see the voices repo)
 set -e
 DIR="${1:-$HOME/olli_files/models/piper}"

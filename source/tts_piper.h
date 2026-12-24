@@ -6,7 +6,7 @@
 // anything Piper cannot. The sentence-by-sentence machinery is in tts_sentences.h; this file is only the Piper part.
 // IO_WORKER_CLASS only ever sees a SpeechEngine (speech_engine.h).
 //
-// It is on when the profile folder has a tts_piper.json saying "engine": "piper". Piper itself lives in one folder
+// It is on when the profile's settings.json has a tts/piper section saying "engine": "piper" (profile_settings.h). Piper itself lives in one folder
 // (default <shared olli folder>/models/piper, i.e. ~/olli_files/models/piper - "models" is the one folder new profiles do
 // not copy): venv/ holds Python with the piper-tts package, voices/ holds <voice>.onnx and <voice>.onnx.json. The script
 // build/install_piper.sh makes that folder. Each sentence starts Piper afresh (about 1-2 s on this machine, most of it
@@ -34,14 +34,14 @@ struct PIPER_VOICE_CONFIG
     int blocked_seconds = 60;                  // rest after a failure
     size_t max_chars = 350;
 
-    // Reads <profile>/tts_piper.json. No file = disabled, not a problem. A file that cannot be read sets `problem`.
+    // Reads the tts/piper section of <profile>/settings.json. No section = disabled, not a problem. A file that cannot be read sets `problem`.
     static bool load(const std::filesystem::path& profile_dir, PIPER_VOICE_CONFIG& config, std::string& problem);
 };
 
 class PiperSpeech : public SentenceSpeech
 {
     public:
-        // True if tts_piper.json exists, reads, and says "engine": "piper".
+        // True if settings.json has a tts/piper section that reads and says "engine": "piper".
         static bool wanted(const std::filesystem::path& profile_dir);
 
         // shared_dir is the shared olli folder (~/olli_files); Piper is looked for in <shared_dir>/models/piper unless the

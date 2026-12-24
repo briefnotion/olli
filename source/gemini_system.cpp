@@ -1,6 +1,7 @@
 #include "ai_root.h"
 #include "tool_worker.h"
 #include "helper_olli.h"
+#include "profile_settings.h"
 #include "health.h"
 #include <curl/curl.h>
 #include <fstream>
@@ -14,13 +15,15 @@
 // olli_gemi experiment's olla.cpp; history, tools, consolidation and the head
 // and tail of send() are ai_root (ai_root.cpp).
 
-// The Gemini API key: <profile>/gemini_key.txt, else $GEMINI_API_KEY. Read on
-// every request (a tiny file) so a key can be fixed without restarting, and
-// never stored in PROPS, logged, or put anywhere git can see it.
+// The Gemini API key: "keys"/"gemini" in <profile>/settings.json, else
+// <profile>/gemini_key.txt, else $GEMINI_API_KEY. Read on every request (a tiny
+// file) so a key can be fixed without restarting, and never stored in PROPS,
+// logged, or put anywhere git can see it.
 static std::string load_gemini_key(const std::filesystem::path& directory)
 {
     std::string key;
-    if (!directory.empty()) {
+    if (!directory.empty()) key = profile_settings::gemini_key(directory);
+    if (key.empty() && !directory.empty()) {
         std::ifstream file(directory / "gemini_key.txt");
         if (file) std::getline(file, key);
     }
@@ -450,7 +453,7 @@ void ai_root::gemini_generate(TOOL_WORKER_CLASS* tool_worker, COMMS& comms, cons
     bool request_ok = false;
 
     if (api_key.empty()) {
-        failure = "no Gemini API key - put it in " + (PROPS.OLLI_DIRECTORY / "gemini_key.txt").string() + " (or set GEMINI_API_KEY)";
+        failure = "no Gemini API key - put it in " + (PROPS.OLLI_DIRECTORY / "settings.json").string() + " under keys/gemini (or set GEMINI_API_KEY)";
     } else {
         for (int attempt = 0; attempt < 4 && !status.interrupt_signal.load(); ++attempt) {
             const std::string& model = PROPS.model;

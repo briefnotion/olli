@@ -313,6 +313,25 @@ size_t tts_hold_point(const std::string& text)
         if (text.size() - start < 3) hold_at(start);
     }
 
+    // Word still arriving - the text ends inside a word ("re" of "remember",
+    // "You" of "You're"), so speaking it now would say a piece of the word and
+    // pause. Hold from the start of that last word until a space or
+    // punctuation shows up. Bytes >= 0x80 count as letters (UTF-8).
+    if (!text.empty())
+    {
+        auto in_word = [](char c)
+        {
+            unsigned char u = static_cast<unsigned char>(c);
+            return std::isalnum(u) || u >= 0x80 || c == '\'';
+        };
+        if (in_word(text.back()))
+        {
+            size_t start = text.size();
+            while (start > 0 && in_word(text[start - 1])) start--;
+            hold_at(start);
+        }
+    }
+
     // Link still arriving - "[text", "[text]", or "[text](url".
     {
         size_t open = text.rfind('[');

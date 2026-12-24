@@ -678,6 +678,16 @@ void command_wait_enter(SCRIPT_STATE& state, size_t& i, COMMS& instance_comms, b
     {
         instance_comms.ENTER_PRESSED = false;
         instance_comms.ENABLE_KEYBOARD_INPUT = keyboard_was_enabled;
+
+        // Typing stop, quit, exit or cancel before Enter ends the task here, instead of being taken as a plain Enter.
+        if (is_stop_word(instance_comms.INPUT_FROM_USER.peek()))
+        {
+            instance_comms.INPUT_FROM_USER.set("");
+            instance_comms.INPUT_FROM_LLM.set("--------------------------\nTASK STOPPED: you asked it to stop.\n");
+            state = SCRIPT_STATE::DONE;
+            return;
+        }
+
         ++i;
         state = SCRIPT_STATE::GET_COMMAND;
     }

@@ -111,7 +111,7 @@ if (a is "a strong yes")
 | `return` | Leaves the sub early. |
 | `run("task name")` | Runs another task to the end, then carries on. Up to 4 tasks deep. |
 | `stop()` | Ends the script. |
-| `pause()` | Waits for Enter. |
+| `pause()` | Waits for Enter. If the line typed before Enter is only `stop`, `quit`, `exit` or `cancel` (any case, a trailing `.` `!` `?` allowed), the task ends there instead of going on. |
 | `wait_for_result()` | Waits up to 30 seconds for the tool call the line before started (see `DELAY_TOOL_RETURNS`). |
 
 ## Files and settings

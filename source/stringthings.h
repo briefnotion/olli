@@ -57,6 +57,10 @@ string line_create(int Size, char Character);
 
 bool starts_with(const std::string& s, const std::string& prefix);
 
+bool is_stop_word(const std::string& typed);
+// True if the typed line is only a word asking to stop what is running: stop, quit, exit or
+// cancel, in any case, ignoring spaces and a trailing . ! or ? ("Stop!" counts, "stop it now" does not).
+
 string linefill(int size, string text);
 // is broken
 // Returns a space filled line of size with text in center.

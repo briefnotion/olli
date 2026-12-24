@@ -447,6 +447,18 @@ string line_create(int Size, char Character)
   return line.append(static_cast<std::size_t>(Size), Character);
 }
 
+bool is_stop_word(const std::string& typed)
+{
+    std::string word = typed;
+    while (!word.empty() && (std::isspace(static_cast<unsigned char>(word.back())) || word.back() == '.' || word.back() == '!' || word.back() == '?'))
+        word.pop_back();
+    size_t first = 0;
+    while (first < word.size() && std::isspace(static_cast<unsigned char>(word[first]))) ++first;
+    word.erase(0, first);
+    for (char& c : word) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return word == "stop" || word == "quit" || word == "exit" || word == "cancel";
+}
+
 bool starts_with(const std::string& s, const std::string& prefix) 
 {
     if (prefix.size() > s.size())

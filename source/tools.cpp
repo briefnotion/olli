@@ -1203,7 +1203,13 @@ void TOOL_DELEGATOR::handle_tool(IO_WORKER_CLASS& io_worker, ai_root& chat, std:
         "Expert Data:\n" + result;
 
     chat.send_tool_result(tc_id, final_report);
-    chat.integrate_tool_result(tool_worker, comms, "", "The " + specialty + " expert has finished their analysis. Here is the report: " + result);
+    // The expert's text was already shown and spoken live as it was written (stream_output above), so the reply that
+    // follows must not read it out a second time. Using the report in a tool call (saving it) is still allowed.
+    chat.integrate_tool_result(tool_worker, comms,
+        "The user has already seen and heard the expert's full report as it was written, so in your spoken reply do not repeat, quote or paraphrase it. "
+        "Say one short sentence in persona that it is done, or answer only a specific question they asked about it. "
+        "If the user asked you to save or use the report, do that with the tool as usual.",
+        "The " + specialty + " expert has finished their analysis. Here is the report: " + result);
 
     // Cleared here, same reasoning as TOOL_TASK_RUNNER's own handle_tool():
     // ai_root::process()'s PART 2 (ai_root.cpp) checks this same

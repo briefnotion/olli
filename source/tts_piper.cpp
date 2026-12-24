@@ -43,6 +43,8 @@ bool PIPER_VOICE_CONFIG::load(const std::filesystem::path& profile_dir, PIPER_VO
     text_of("voice", config.voice);
     text_of("piper_dir", config.piper_dir);
     if (parsed.contains("length_scale") && parsed["length_scale"].is_number()) config.length_scale = std::clamp(parsed["length_scale"].get<double>(), 0.5, 2.0);
+    if (parsed.contains("fast_length_scale") && parsed["fast_length_scale"].is_number()) config.fast_length_scale = std::clamp(parsed["fast_length_scale"].get<double>(), 0.75, 2.0);
+    number_of("fast_at_chars", config.fast_at_chars, 100, 5000);
     number_of("timeout_seconds", config.timeout_seconds, 3, 300);
     number_of("flush_ms", config.flush_ms, 200, 10000);
     number_of("blocked_seconds", config.blocked_seconds, 0, 3600);
@@ -123,8 +125,18 @@ bool PiperSpeech::fetch_audio(const std::string& text, unsigned generation, std:
     std::string path;
     if (!make_temp_wav(path, error)) return false;
     const std::string error_path = path + ".err";
+
+    // Speed follows how much text is waiting: none = length_scale, fast_at_chars or more = fast_length_scale, a straight
+    // line between. Decided here from the engine's own queue only - nothing outside the engine can change it.
+    double length_scale = config_.length_scale;
+    if (config_.fast_length_scale > 0.0)
+    {
+        const double share = std::min(1.0, static_cast<double>(backlog_chars()) / config_.fast_at_chars);
+        length_scale += (config_.fast_length_scale - length_scale) * share;
+    }
+
     std::vector<std::string> arguments = {python_.string(), "-m", "piper", "-m", model_.string(), "-f", path,
-                                          "--length-scale", std::to_string(config_.length_scale), "--", text};
+                                          "--length-scale", std::to_string(length_scale), "--", text};
     std::vector<char*> argv;
     for (auto& argument : arguments) argv.push_back(argument.data());
     argv.push_back(nullptr);

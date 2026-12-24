@@ -113,11 +113,18 @@ on per profile with `tts_piper.json`:
 { "engine": "piper", "voice": "en_GB-alan-medium" }
 ```
 
-Other keys (all optional): `length_scale` (1.0; above = slower), `piper_dir`, `timeout_seconds` 30, `blocked_seconds` 60,
+Other keys (all optional): `length_scale` (1.0; above = slower), `fast_length_scale` and `fast_at_chars` (see below), `piper_dir`, `timeout_seconds` 30, `blocked_seconds` 60,
 `flush_ms`, `max_chars`, `player`. Another voice: `build/install_piper.sh <folder> en_US-ryan-high`, then use its name as
 `"voice"`. Piper takes plain text, so the SSML pauses and emphasis are removed for it. The first sentence has about 1-2 s of
 delay (most of it Piper loading the voice); the next sentence is made while one plays. If Piper fails or is not installed,
 `espeak-ng` speaks and Piper rests for `blocked_seconds`; failures are written to `tts_piper_log.txt` in the profile folder.
+
+Speed that follows the backlog: with `fast_length_scale` set (for example 0.85; 0.75 is the lowest allowed), Piper speaks at
+`length_scale` when little text is waiting and speeds up in a straight line to `fast_length_scale` when `fast_at_chars`
+(default 600) or more is waiting. It is decided inside the Piper engine from its own queue each sentence: nothing in olli, no
+tool and no text from the model can change it, and the numbers are read only at start-up. Without `fast_length_scale` the speed is
+always `length_scale`. Olli hands the engine new text only while it is idle, so with a slow local model the backlog is just what
+arrived during the last chunk; a fast model such as Gemini hands over the whole reply at once.
 Test: `source/tests/tts_piper_test.sh` (a fake piper script, nothing installed).
 
 **Which voice is used.** The engines stack: `espeak-ng` is always at the bottom; a `tts_piper.json` puts Piper on top of it; a

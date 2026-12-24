@@ -50,6 +50,11 @@ int main(int argc, char** argv)
     check(PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && cfg.enabled && cfg.voice == "en_US-ryan-high", "file read");
     check(cfg.length_scale == 2.0 && cfg.timeout_seconds == 3, "numbers clamped");
     check(PiperSpeech::wanted(work / "cfg"), "wanted() true");
+    check(cfg.fast_length_scale == 0.0 && cfg.fast_at_chars == 600, "speed-up is off by default");
+    write(work / "cfg/tts_piper.json", "{\"engine\":\"piper\",\"fast_length_scale\":0.1,\"fast_at_chars\":5}");
+    check(PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && cfg.fast_length_scale == 0.75 && cfg.fast_at_chars == 100, "speed-up numbers clamped");
+    write(work / "cfg/tts_piper.json", "{\"engine\":\"piper\",\"fast_length_scale\":0.85,\"fast_at_chars\":900}");
+    check(PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && cfg.fast_length_scale == 0.85 && cfg.fast_at_chars == 900, "speed-up numbers read");
     write(work / "cfg/tts_piper.json", "{\"engine\":\"piper\",\"voice\":\"../../etc/passwd\"}");
     check(PIPER_VOICE_CONFIG::load(work / "cfg", cfg, problem) && cfg.voice == "en_GB-alan-medium" && !problem.empty(), "a voice that is a path is refused");
     write(work / "cfg/tts_piper.json", "{\"engine\":\"google\"}");
@@ -168,6 +173,22 @@ int main(int argc, char** argv)
         write(work / "mode", "ok");
         p.speakAsync("Works again.");
         check(wait_until([&] { return fs::exists(played); }, 8000), "speaks after stop()");
+    }
+    { // G2: speed follows the amount of text waiting
+        reset();
+        PIPER_VOICE_CONFIG quick = config; quick.fast_length_scale = 0.8; quick.fast_at_chars = 100;
+        PiperSpeech p(profile, work / "shared", quick, nullptr);
+        const std::string sentence = std::string(59, 'a') + ".";                 // 60 characters
+        p.speakAsync(sentence + " " + sentence + " " + sentence);
+        check(wait_until([&] { return count_lines(calls) == 2; }, 8000), "text made in two runs");
+        std::string c = slurp(calls);
+        const size_t first = c.find("|0.800000|"), last = c.find("|0.880000|");
+        check(first != std::string::npos && last != std::string::npos && first < last, "lots waiting: fast; the last one, little waiting: closer to normal");
+        pause_ms(300);
+        reset();
+        PiperSpeech q(profile, work / "shared", config, nullptr);                // speed-up off
+        q.speakAsync(sentence + " " + sentence + " " + sentence);
+        check(wait_until([&] { return count_lines(calls) == 2; }, 8000) && !has(slurp(calls), "|0.8"), "off: always the normal speed");
     }
     { // H: destructor while busy, no leftover temp files
         reset(); write(work / "mode", "slow");

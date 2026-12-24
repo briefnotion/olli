@@ -26,6 +26,8 @@ struct PIPER_VOICE_CONFIG
     std::string voice = "en_GB-alan-medium";   // file name (without .onnx) in <piper_dir>/voices
     std::string piper_dir;                     // empty = <shared>/models/piper
     double length_scale = 1.0;                 // above 1 = slower speech, below = faster (0.5 - 2)
+    double fast_length_scale = 0.0;            // 0 = off. Otherwise the speed used when a lot of text is waiting (0.75 - 2)
+    int fast_at_chars = 600;                   // waiting text at which the fast speed is fully used (100 - 5000)
     std::vector<std::string> player = {"aplay", "-q"};
     int timeout_seconds = 30;                  // for one sentence
     int flush_ms = 1200;

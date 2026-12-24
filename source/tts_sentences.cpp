@@ -320,6 +320,14 @@ bool SentenceSpeech::isSpeaking() const
     return !pending_.empty() || !items_.empty() || playing_.load();     // text not yet cut into sentences counts too
 }
 
+size_t SentenceSpeech::backlog_chars() const
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    size_t total = pending_.size();
+    for (const auto& item : items_) if (item->state == 0 || item->state == 1) total += item->text.size();
+    return total;
+}
+
 // Cuts sentences off the buffer into items, and fetches the audio for the oldest item that has none yet.
 void SentenceSpeech::fetch_loop()
 {

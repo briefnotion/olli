@@ -90,6 +90,10 @@ class SentenceSpeech : public SpeechEngine
         unsigned current_generation() const;
         void log_line(const std::string& line);
 
+        // How many characters of text are still waiting to be turned into audio: text not yet cut into sentences plus
+        // sentences not yet made (the one being made counts). Safe to call from fetch_audio().
+        size_t backlog_chars() const;
+
         // A new empty file in the temp folder, ending .wav.
         static bool make_temp_wav(std::string& path, std::string& error);
         static bool write_temp_wav(const std::string& wav, std::string& path, std::string& error);

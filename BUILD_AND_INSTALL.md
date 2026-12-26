@@ -163,6 +163,9 @@ installed somewhere.)
 
 - A C++17 compiler (GCC or Clang) and **CMake ≥ 3.10**
 - **libcurl** development headers — `sudo apt install libcurl4-openssl-dev`
+- **OpenSSL** development headers (the mail tool) — `sudo apt install libssl-dev`.
+  The mail tool also needs **systemd 256 or newer** (`systemd-creds`) to keep its
+  password encrypted.
 - **[cpp-httplib](https://github.com/yhirose/cpp-httplib)** (header-only)
 - **[nlohmann/json](https://github.com/nlohmann/json)** (header-only)
 - **ncursesw** (wide-char ncurses), including its **panel** library

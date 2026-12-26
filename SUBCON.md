@@ -123,6 +123,9 @@ Each task has a hard cap, enforced in code - never left to the model:
 
 ## Delivery - when you get told
 
+> **Old behavior (retired).** Today nothing is pushed: olli asks for the notes
+> with `get_subcon_notes`. See the update at the top of this file.
+
 Findings wait in a queue (`queue.json`) until the real chat can say them. Deciding
 *when* is the part subcon itself thinks about, bounded by rules it can't override:
 

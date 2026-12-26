@@ -31,6 +31,7 @@
 #include "olli_link.hpp"
 
 #include "job_worker.hpp"
+#include "subcon_services.hpp"
 #include "reasoner.hpp"
 #include "remember_driver.hpp"
 #include "tool_server.hpp"
@@ -446,6 +447,7 @@ int main(int argc, char* argv[])
     JOB_WORKER worker(wake_pipe[1]);
     SUBCON_REASONER reasoner(server, worker, [&](const std::string& line, bool file_only) { logger.write(line, file_only); }, REASONER_CONFIG{});
     SUBCON_REMEMBER remember(worker, [&](const std::string& line, bool file_only) { logger.write(line, file_only); });
+    SUBCON_SERVICES services(server, worker, [&](const std::string& line, bool file_only) { logger.write(line, file_only); });
     OLLI_LINK link(opt.host, host_addr, make_register_message(), opt.olli_port);
 
     // ---- profile handling ----
@@ -495,6 +497,7 @@ int main(int argc, char* argv[])
             (config.ignore_limits ? " [IGNORING LIMITS]" : ""));
 
         reasoner.set_config(config);
+        services.set_model(config.ollama);
         reasoner.load_state(state_dir);
 
         REMEMBER_CONFIG remember_config;
@@ -649,6 +652,8 @@ int main(int argc, char* argv[])
                     say(notice.peer + " disconnected");
                 } else if (notice.kind == SERVER_NOTICE::PROBLEM) {
                     say(notice.peer + " " + notice.message);
+                } else if (SUBCON_SERVICES::is_request(notice)) {
+                    services.handle(notice);
                 } else if (notice.var_name == "user.presence") {
                     reasoner.on_presence(notice.var_value, notice.peer);
                 } else {
@@ -662,9 +667,11 @@ int main(int argc, char* argv[])
             JOB_RESULT job_result;
             const int64_t loop_now = static_cast<int64_t>(std::time(nullptr));
             while (worker.take_result(job_result)) {
+                if (services.on_job_result(job_result)) continue;
                 if (!remember.on_job_result(job_result, loop_now)) reasoner.on_job_result(job_result);
             }
             reasoner.tick();
+            services.tick(reasoner.idle());
             remember.tick(loop_now, reasoner.idle());
 
             // --- display ---

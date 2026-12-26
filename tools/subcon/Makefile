@@ -14,10 +14,10 @@ CXXFLAGS = -std=c++17 -Wall -Wextra -pthread -I../../../json/include -I../olli_l
 LDLIBS = -lcurl -L$(NCURSES_PREFIX)/lib -lncursesw
 
 SOURCES = subcon.cpp tool_server.cpp reasoner.cpp job_worker.cpp ollama_client.cpp internal_tools.cpp subcon_store.cpp \
-          remember_list.cpp remember_driver.cpp \
+          remember_list.cpp remember_driver.cpp subcon_services.cpp \
           ../olli_link/olli_link.cpp ../olli_display/olli_display.cpp
 HEADERS = tool_server.hpp reasoner.hpp job_worker.hpp ollama_client.hpp internal_tools.hpp subcon_store.hpp subcon_tasks.h \
-          remember_list.hpp remember_driver.hpp \
+          remember_list.hpp remember_driver.hpp subcon_services.hpp \
           ../olli_link/olli_link.hpp ../olli_display/olli_display.hpp
 
 subcon: $(SOURCES) $(HEADERS)

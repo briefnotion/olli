@@ -261,6 +261,9 @@ Rules every tool follows when it holds both links:
    behavior, or the status line beyond a short `subcon: connected / not
    connected` indicator (`subcon_link_indicator()`).
 
+A tool can also ask subcon's model to answer a question about some text (an
+`event` with `var` `ai.judge`); see [`SERVICES.md`](SERVICES.md).
+
 ## Scope (for this first pass)
 
 A remote tool registers with olli's **main chat instance only** - not

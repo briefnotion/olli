@@ -244,6 +244,14 @@ Tests (from `tools/subcon/`): `tests/remember_test.cpp` (the rules), `tests/reme
 Ollama inside the test), `tests/test_remember_tool.py [subcon binary]` (the real subcon against a fake olli and a fake Ollama,
 about 2.5 minutes). Build lines are in each file's header.
 
+## Services for other tools
+
+Any connected tool can ask subcon to judge something: a question, some text and
+the allowed answers. Subcon asks its model (no tools, one question at a time,
+only between think cycles) and calls the tool back with the answer. The code is
+`subcon_services.*` and knows nothing about particular tools. Rules and message
+format: [`../SERVICES.md`](../SERVICES.md). `mail/` is the first user.
+
 ## How the old in-olli subcon maps to this
 
 | Old (`source/`) | Now |
